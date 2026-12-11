@@ -152,7 +152,8 @@ Without Firebase config the app runs in **local mode**: OCR, quick look, redacti
 1. Create a Firebase project and a **Web app**; copy its config into `.env.local`.
 2. Open **AI Logic** in the console and enable the **Gemini Developer API**.
 3. Open **App Check**, register the web app with **reCAPTCHA Enterprise**, put the site key in `VITE_RECAPTCHA_ENTERPRISE_SITE_KEY`.
-4. For local development, run `npm run dev`, copy the debug token the SDK prints in the browser console, and add it under **App Check → Apps → Manage debug tokens**.
+4. In **App Check > APIs**, set **Firebase AI Logic** to **Enforce**. The app also refuses to call the cloud when App Check gives no token (see [SECURITY.md](SECURITY.md)).
+5. For local development, run `npm run dev`, copy the debug token the SDK prints in the browser console, and add it under **App Check → Apps → Manage debug tokens**.
 
 ### Deploy
 
