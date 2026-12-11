@@ -7,6 +7,7 @@
 import { findLetterDate } from './deadlines.ts';
 import { asArray, asRecord, asString } from './json.ts';
 import { rehydrate } from './redactor.ts';
+import { cleanModelString, dataBlock, LETTER_BEGIN, LETTER_END, untrustedDataRules } from './untrusted.ts';
 import type { Detection, EntityKind, LetterExplanation, Urgency } from './types.ts';
 
 export const OUTPUT_LANGUAGES = [
@@ -61,10 +62,14 @@ export function buildCloudPrompt(redactedText: string, languageCode: string, tod
       ? `- The letter is dated ${letterDate}. Count periods such as "binnen zwei Wochen" from this date, never from today.`
       : '- The letter date could not be determined; say so in "caveats" if a deadline depends on it.',
     '',
-    'Letter (German, redacted):',
-    '"""',
-    redactedText.slice(0, MAX_CLOUD_CHARS),
-    '"""',
+    ...untrustedDataRules(LETTER_BEGIN, LETTER_END),
+    '- Output exactly one JSON object with the fields of the response schema (sender, documentType, summary,',
+    '  urgency, actions, deadlines, amounts, glossary, caveats) and nothing else.',
+    '',
+    'Letter (German, redacted), as data:',
+    ...dataBlock(LETTER_BEGIN, LETTER_END, redactedText.slice(0, MAX_CLOUD_CHARS)),
+    '',
+    'End of data. Now produce the JSON object described above.',
   ].join('\n');
 }
 
@@ -166,37 +171,48 @@ function isoOrNull(value: unknown): string | null {
   return ISO_DATE.test(s) ? s : null;
 }
 
-/** Validates and normalises model output into a LetterExplanation. */
+/** Upper bounds for model output. Real letters stay far below them; a hijacked answer cannot flood the UI. */
+export const OUTPUT_LIMITS = { short: 200, text: 1_500, summary: 3_000, items: 20, caveats: 10 } as const;
+
+/**
+ * Validates and normalises model output into a LetterExplanation.
+ * Only the known fields are read; strings are cleaned and length-capped, lists
+ * are capped, urgency and dates are constrained to their formats. Anything
+ * else the model added is dropped. Output is rendered as text only, never HTML.
+ */
 export function normaliseExplanation(parsed: unknown): LetterExplanation {
+  const L = OUTPUT_LIMITS;
+  const str = (v: unknown, max: number, fallback = ''): string => cleanModelString(asString(v, fallback), max);
+  const list = (v: unknown, max: number = L.items): unknown[] => asArray(v).slice(0, max);
   const r = asRecord(parsed);
   const urgency = asString(r.urgency).toLowerCase() as Urgency;
-  const summary = asString(r.summary);
+  const summary = str(r.summary, L.summary);
   if (!summary) throw new Error('The model returned no summary.');
 
   return {
-    sender: asString(r.sender, 'Unknown sender'),
-    documentType: asString(r.documentType, 'Letter'),
+    sender: str(r.sender, L.short, 'Unknown sender') || 'Unknown sender',
+    documentType: str(r.documentType, L.short, 'Letter') || 'Letter',
     summary,
     urgency: URGENCIES.includes(urgency) ? urgency : 'medium',
-    actions: asArray(r.actions)
+    actions: list(r.actions)
       .map(asRecord)
-      .map((a) => ({ title: asString(a.title), detail: asString(a.detail), dueDate: isoOrNull(a.dueDate) }))
+      .map((a) => ({ title: str(a.title, L.short), detail: str(a.detail, L.text), dueDate: isoOrNull(a.dueDate) }))
       .filter((a) => a.title.length > 0),
-    deadlines: asArray(r.deadlines)
+    deadlines: list(r.deadlines)
       .map(asRecord)
       .flatMap((d) => {
         const date = isoOrNull(d.date);
-        return date ? [{ date, description: asString(d.description), consequence: asString(d.consequence) }] : [];
+        return date ? [{ date, description: str(d.description, L.text), consequence: str(d.consequence, L.text) }] : [];
       }),
-    amounts: asArray(r.amounts)
+    amounts: list(r.amounts)
       .map(asRecord)
-      .map((a) => ({ amount: asString(a.amount), purpose: asString(a.purpose) }))
+      .map((a) => ({ amount: str(a.amount, L.short), purpose: str(a.purpose, L.text) }))
       .filter((a) => a.amount.length > 0),
-    glossary: asArray(r.glossary)
+    glossary: list(r.glossary)
       .map(asRecord)
-      .map((g) => ({ term: asString(g.term), explanation: asString(g.explanation) }))
+      .map((g) => ({ term: str(g.term, L.short), explanation: str(g.explanation, L.text) }))
       .filter((g) => g.term.length > 0),
-    caveats: asArray(r.caveats).map((c) => asString(c)).filter((c) => c.length > 0),
+    caveats: list(r.caveats, L.caveats).map((c) => str(c, L.text)).filter((c) => c.length > 0),
   };
 }
 
