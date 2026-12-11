@@ -16,6 +16,8 @@ export interface AppConfig {
   recaptchaSiteKey: string | null;
   appCheckDebugToken: string | true | null;
   cloudModel: string;
+  /** Also block the cloud send while a person's name is still visible (VITE_BLOCK_RESIDUAL_NAMES=true). */
+  blockResidualNames: boolean;
 }
 
 // Every variable is read as a direct `import.meta.env.X` access. Assigning
@@ -53,4 +55,5 @@ export const config: AppConfig = {
   recaptchaSiteKey: value(import.meta.env.VITE_RECAPTCHA_ENTERPRISE_SITE_KEY) || null,
   appCheckDebugToken: loadDebugToken(),
   cloudModel: value(import.meta.env.VITE_CLOUD_MODEL) || 'gemini-3.5-flash-lite',
+  blockResidualNames: value(import.meta.env.VITE_BLOCK_RESIDUAL_NAMES).toLowerCase() === 'true',
 };

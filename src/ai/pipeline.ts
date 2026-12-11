@@ -20,14 +20,16 @@ import {
   rehydrateExplanation,
 } from '../core/explanation.ts';
 import { callCloudWithContract } from '../core/cloud-contract.ts';
+import { CloudUnavailableError, planExplainRoute } from '../core/cloud-guard.ts';
 import { enforceIntegrity, mapStrings, neutraliseUnknown } from '../core/integrity.ts';
 import { extractJson } from '../core/json.ts';
 import type { PrivacyLedger } from '../core/ledger.ts';
+import { config } from '../config.ts';
 import { redact, rehydrate, residualHighRisk, type RedactOptions } from '../core/redactor.ts';
 import { buildReplyPrompt, normaliseReply, type ReplyDraft, type ReplyKind } from '../core/reply.ts';
 import { buildGistPrompt, cleanGist } from '../core/triage.ts';
 import type { Detection, LetterExplanation, RedactionResult } from '../core/types.ts';
-import { getModels } from './firebase.ts';
+import { assertCloudReady, getModels } from './firebase.ts';
 import { recogniseText, type OcrEngine } from './ocr.ts';
 
 export class SendGateError extends Error {
@@ -106,6 +108,7 @@ function cloudJson<T>(
     mapping,
     normalise,
     ledger,
+    preflight: assertCloudReady,
     generate: async (p) => (await model.generateContent(p)).response.text(),
   });
 }
@@ -116,21 +119,33 @@ export async function explainLetter(
   ledger: PrivacyLedger,
   options: { forceOffline: boolean },
 ): Promise<ExplainResult> {
-  const residual = residualHighRisk(redaction.redactedText);
+  const residual = residualHighRisk(redaction.redactedText, { blockNames: config.blockResidualNames });
   if (residual.length > 0) throw new SendGateError(residual);
 
   const models = getModels();
   const today = new Date().toISOString().slice(0, 10);
-  const offline = options.forceOffline || !navigator.onLine;
+  const plan = await planExplainRoute({ offline: options.forceOffline || !navigator.onLine }, assertCloudReady);
+  if (plan.route === 'on-device' && !options.forceOffline && navigator.onLine) {
+    await ledger.record({ step: 'Cloud check failed', route: 'local', note: `${plan.reason} Falling back to the on-device model; nothing was sent.` });
+  }
 
-  if (!offline) {
+  if (plan.route === 'cloud') {
     const payload = buildCloudPrompt(redaction.redactedText, languageCode, today);
     const { value, note } = await cloudJson('Explain', payload, models.cloud, models.cloudModelName, redaction.mapping, normaliseExplanation, ledger);
     await ledger.record({ step: 'Rehydrate', route: 'local', note });
     return { route: 'cloud', explanation: rehydrateExplanation(value, redaction.mapping) };
   }
 
-  const result = await models.onDevice.generateContent(buildOnDeviceExplainPrompt(redaction.redactedText));
+  let result;
+  try {
+    result = await models.onDevice.generateContent(buildOnDeviceExplainPrompt(redaction.redactedText));
+  } catch (error) {
+    // Cloud was refused and the device model is not there either: say so plainly.
+    if (plan.route === 'on-device' && !options.forceOffline && navigator.onLine) {
+      throw new CloudUnavailableError(`${plan.reason} The on-device model is not available either.`, { cause: error });
+    }
+    throw error;
+  }
   await ledger.record({
     step: 'Explain (offline)',
     route: 'on-device',
@@ -166,7 +181,7 @@ export async function draftReply(
 ): Promise<ReplyDraft> {
   const combined = redact(letter + NOTE_SEPARATOR + note.trim(), redactOptions);
   const [redactedLetter = '', redactedNote = ''] = combined.redactedText.split(NOTE_SEPARATOR);
-  const residual = residualHighRisk(combined.redactedText);
+  const residual = residualHighRisk(combined.redactedText, { blockNames: config.blockResidualNames });
   if (residual.length > 0) throw new SendGateError(residual);
 
   const models = getModels();

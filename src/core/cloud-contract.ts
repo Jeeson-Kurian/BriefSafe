@@ -26,9 +26,12 @@ export interface CloudCallInput<T> {
   normalise: (parsed: unknown) => T;
   generate: GenerateText;
   ledger: PrivacyLedger;
+  /** Runs before anything is recorded or sent; a rejection aborts the call (fail closed). */
+  preflight?: () => Promise<void>;
 }
 
 export async function callCloudWithContract<T>(input: CloudCallInput<T>): Promise<{ value: T; note: string }> {
+  await input.preflight?.();
   let attemptPayload = input.payload;
   for (let attempt = 1; attempt <= 2; attempt++) {
     await input.ledger.record({

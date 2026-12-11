@@ -139,9 +139,13 @@ export function redact(text: string, options: RedactOptions = {}): RedactionResu
  * Send gate: re-runs the high-risk rule detectors on the *redacted* text.
  * Anything found here means a span was un-ticked or slipped through, and the
  * cloud call must not happen.
+ *
+ * With `blockNames`, a private person's name that the rules still find also
+ * blocks the send. Off by default: officials' names the user chose to keep
+ * (e.g. a named case worker) would otherwise block every send.
  */
-export function residualHighRisk(redactedText: string): Detection[] {
-  return detectWithRules(redactedText).filter((d) => HIGH_RISK_KINDS.has(d.kind));
+export function residualHighRisk(redactedText: string, options: { blockNames?: boolean } = {}): Detection[] {
+  return detectWithRules(redactedText).filter((d) => HIGH_RISK_KINDS.has(d.kind) || (options.blockNames === true && d.kind === 'PERSON'));
 }
 
 /** Puts original values back into model output. Runs only in the browser. */

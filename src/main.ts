@@ -8,6 +8,7 @@ import { HIGH_RISK_KINDS } from './core/detectors.ts';
 import { buildCloudPrompt, OUTPUT_LANGUAGES } from './core/explanation.ts';
 import { buildIcs, type CalendarEvent } from './core/ics.ts';
 import { PrivacyLedger } from './core/ledger.ts';
+import { config } from './config.ts';
 import { redact, residualHighRisk, spanKey } from './core/redactor.ts';
 import { formatReply, guessRecipientName, REPLY_KINDS, SIGNATURE_PLACEHOLDER, type ReplyKind } from './core/reply.ts';
 import { triageLetter } from './core/triage.ts';
@@ -147,7 +148,7 @@ function isOffline(): boolean {
 function canExplain(): boolean {
   if (!state.redaction || !isCloudConfigured()) return false;
   if (state.checkingNames) return false;
-  if (residualHighRisk(state.redaction.redactedText).length > 0) return false;
+  if (residualHighRisk(state.redaction.redactedText, { blockNames: config.blockResidualNames }).length > 0) return false;
   if (isOffline() && state.device !== 'available') return false;
   return true;
 }
@@ -416,7 +417,7 @@ function renderExplainStep(): void {
   const today = new Date().toISOString().slice(0, 10);
   el.payloadPreview.textContent = buildCloudPrompt(r.redactedText, currentLanguage(), today);
 
-  const residual = residualHighRisk(r.redactedText);
+  const residual = residualHighRisk(r.redactedText, { blockNames: config.blockResidualNames });
   if (!isCloudConfigured()) {
     el.gate.textContent = 'Cloud AI is not configured, so BriefSafe runs in local mode. Redaction and deadline detection still work. See the README to connect Firebase.';
     el.gate.dataset.tone = 'warn';

@@ -13,7 +13,7 @@
  * The offline path (no network) reuses `onDevice` on already-redacted text.
  */
 import { initializeApp, type FirebaseApp } from 'firebase/app';
-import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
+import { getToken, initializeAppCheck, ReCaptchaEnterpriseProvider, type AppCheck } from 'firebase/app-check';
 import {
   getAI,
   getGenerativeModel,
@@ -23,6 +23,7 @@ import {
   type GenerativeModel,
 } from 'firebase/ai';
 import { config } from '../config.ts';
+import { requireAppCheckToken } from '../core/cloud-guard.ts';
 import { ENTITY_JSON_SCHEMA } from '../core/explanation.ts';
 
 export interface Models {
@@ -39,6 +40,7 @@ export interface Models {
 
 let models: Models | null = null;
 let app: FirebaseApp | null = null;
+let appCheck: AppCheck | null = null;
 
 export function isCloudConfigured(): boolean {
   return config.firebase !== null;
@@ -86,16 +88,16 @@ const replySchema = Schema.object({
   },
 });
 
-function initAppCheck(firebaseApp: FirebaseApp): void {
+function initAppCheck(firebaseApp: FirebaseApp): AppCheck | null {
   if (config.appCheckDebugToken !== null) {
     (self as unknown as { FIREBASE_APPCHECK_DEBUG_TOKEN?: string | boolean }).FIREBASE_APPCHECK_DEBUG_TOKEN =
       config.appCheckDebugToken;
   }
   if (!config.recaptchaSiteKey && config.appCheckDebugToken === null) {
-    console.warn('[BriefSafe] No App Check provider configured; cloud calls will be rejected.');
-    return;
+    console.warn('[BriefSafe] No App Check provider configured; cloud calls are disabled.');
+    return null;
   }
-  initializeAppCheck(firebaseApp, {
+  return initializeAppCheck(firebaseApp, {
     // With a debug token set, the SDK uses it instead of reCAPTCHA.
     provider: new ReCaptchaEnterpriseProvider(config.recaptchaSiteKey ?? 'debug-only'),
     isTokenAutoRefreshEnabled: true,
@@ -118,8 +120,12 @@ export function getModels(): Models {
   if (!config.firebase) throw new Error('Firebase is not configured. Copy .env.example to .env.local.');
 
   app = initializeApp(config.firebase);
-  initAppCheck(app);
-  const ai = getAI(app, { backend: new GoogleAIBackend() });
+  appCheck = initAppCheck(app);
+  const ai = getAI(app, {
+    backend: new GoogleAIBackend(),
+    // One-time tokens: a token copied out of a request cannot be replayed.
+    useLimitedUseAppCheckTokens: true,
+  });
 
   models = {
     onDevice: getGenerativeModel(ai, {
@@ -151,4 +157,15 @@ export function getModels(): Models {
     cloudModelName: config.cloudModel,
   };
   return models;
+}
+
+/**
+ * Fail-closed pre-check for every cloud request: App Check must hand out a
+ * token first. Throws CloudUnavailableError otherwise, before any payload is
+ * recorded or sent. (Enforcement itself is switched on in the Firebase
+ * console, App Check > APIs > Firebase AI Logic; see SECURITY.md.)
+ */
+export async function assertCloudReady(): Promise<void> {
+  getModels();
+  await requireAppCheckToken(appCheck ? () => getToken(appCheck as AppCheck, false) : null);
 }
