@@ -4,7 +4,7 @@ Pod::Spec.new do |s|
   s.summary        = 'On-device text recognition for BriefSafe (Apple Vision).'
   s.description    = 'Reads the text of a photographed letter with Apple Vision. Runs on the device.'
   s.author         = 'Jeeson Kurian'
-  s.homepage       = 'https://github.com/Jeeson-Kurian/BreifSafe'
+  s.homepage       = 'https://github.com/Jeeson-Kurian/BriefSafe'
   s.license        = 'MIT'
   s.platforms      = {
     :ios => '17.0'

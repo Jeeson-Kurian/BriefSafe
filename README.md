@@ -6,9 +6,10 @@
 
 BriefSafe explains official German letters (tax office, municipality, insurer, landlord, court) in your language and helps you answer them. Names, addresses, IBANs, tax and social security numbers are removed **on your device** first. Only the redacted text reaches Gemini in the cloud, and your data is put back into the answer locally.
 
-> Built for **#BuildHybridAI 2026** · Firebase AI Logic hybrid inference · Web (Chrome) · **Live: [briefsafe-45263.web.app](https://briefsafe-45263.web.app)**
+> Built for **#BuildHybridAI 2026** · Firebase AI Logic hybrid inference · Web, plus a counsellor app for [Android and iOS](mobile/README.md) · **Live: [briefsafe-45263.web.app](https://briefsafe-45263.web.app)**
 
-[![CI](https://github.com/Jeeson-Kurian/BreifSafe/actions/workflows/ci.yml/badge.svg)](https://github.com/Jeeson-Kurian/BreifSafe/actions/workflows/ci.yml)
+[![CI](https://github.com/Jeeson-Kurian/BriefSafe/actions/workflows/ci.yml/badge.svg)](https://github.com/Jeeson-Kurian/BriefSafe/actions/workflows/ci.yml)
+[![Live demo](https://img.shields.io/badge/live_demo-briefsafe--45263.web.app-1a73e8)](https://briefsafe-45263.web.app)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
 **Scan → protect → understand → act**
@@ -138,8 +139,8 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/PRIVACY.md](docs/
 Requirements: Node.js 22.18+, desktop Chrome 148+ for Gemini Nano (Prompt API enabled by default).
 
 ```bash
-git clone https://github.com/Jeeson-Kurian/BreifSafe.git
-cd BreifSafe
+git clone https://github.com/Jeeson-Kurian/BriefSafe.git
+cd BriefSafe
 npm install
 cp .env.example .env.local   # Firebase web config, see below
 npm run dev                  # http://localhost:5173
@@ -211,8 +212,8 @@ public/          Icons, web manifest, service worker
 
 ## Roadmap
 
-- Counsellor app for Android and iOS: in progress on the `mobile` branch (see `mobile/README.md`)
-- PDF letters (text layer read in the browser)
+- Counsellor app for Android and iOS: first version in [`mobile/`](mobile/README.md), built and smoke-tested on an Android emulator in CI; store release next
+- PDF and DOCX letters, with hidden content and metadata removed before anything is read
 - Local directory of free counselling services
 
 ## How this was built
