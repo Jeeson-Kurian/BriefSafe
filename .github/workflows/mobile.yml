@@ -1,10 +1,13 @@
 name: Mobile
 
-# Verifies the React Native counsellor app and builds an installable Android
-# test APK. Runs on the mobile branch only, so main stays as submitted.
+# Verifies the React Native counsellor app, builds an installable Android test
+# APK and runs it on an Android 14 emulator. Runs for changes to the app, the
+# shared core it uses, or this workflow, on main and in pull requests.
 on:
   push:
-    branches: [mobile]
+    branches: [main]
+    paths: ['mobile/**', '!mobile/**/*.md', 'src/core/**', 'src/samples/**', 'tests/**', '.github/workflows/mobile.yml']
+  pull_request:
     paths: ['mobile/**', '!mobile/**/*.md', 'src/core/**', 'src/samples/**', 'tests/**', '.github/workflows/mobile.yml']
   workflow_dispatch:
     inputs:
@@ -31,14 +34,14 @@ jobs:
       run:
         working-directory: mobile
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: Install
         run: npm install --no-audit --no-fund
       - name: Keep the resolved lockfile
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: mobile-package-lock
           path: mobile/package-lock.json
@@ -67,15 +70,15 @@ jobs:
       - name: Free disk space
         working-directory: /
         run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost "$AGENT_TOOLSDIRECTORY/CodeQL" && df -h /
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 17
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
       - name: Install
         run: npm install --no-audit --no-fund
       - name: Firebase config
@@ -88,7 +91,7 @@ jobs:
         working-directory: mobile/android
         # arm64 for phones, x86_64 for the emulator smoke test below.
         run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 --no-daemon
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: briefsafe-counsellor-android-test
           path: mobile/android/app/build/outputs/apk/release/*.apk
@@ -101,8 +104,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: briefsafe-counsellor-android-test
           path: apk
