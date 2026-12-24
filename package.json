@@ -22,6 +22,7 @@
   },
   "dependencies": {
     "firebase": "^12.5.0",
+    "pdfjs-dist": "^6.2.108",
     "tesseract.js": "^6.0.1"
   },
   "devDependencies": {

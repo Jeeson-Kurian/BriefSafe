@@ -2,8 +2,10 @@ import './styles.css';
 import { getDeviceAvailability, downloadDeviceModel, type DeviceAvailability } from './ai/device-model.ts';
 import { isCloudConfigured } from './ai/firebase.ts';
 import { detectWithDeviceModel, draftReply, explainLetter, quickGist, readLetter, SendGateError, type ExplainRoute } from './ai/pipeline.ts';
-import type { OcrEngine } from './ai/ocr.ts';
+import { readDocumentFile } from './ai/documents.ts';
+import { recogniseText, type OcrEngine } from './ai/ocr.ts';
 import { daysUntil, deadlineGrounding, extractDeadlines, type DeadlineGrounding } from './core/deadlines.ts';
+import { HIDDEN_LABEL, reportSummary, type DocumentReport, type HiddenKind } from './core/documents.ts';
 import { HIGH_RISK_KINDS } from './core/detectors.ts';
 import { buildCloudPrompt, isLessCommonLanguage, isRtlLanguage, OUTPUT_LANGUAGES } from './core/explanation.ts';
 import type { Country, HelpService } from './core/help.ts';
@@ -69,6 +71,8 @@ const TEXT_SIZE_KEY = 'briefsafe.textSize';
 
 const el = {
   fileInput: byId<HTMLInputElement>('file-input'),
+  docInput: byId<HTMLInputElement>('doc-input'),
+  docReport: byId('doc-report'),
   dropzone: byId<HTMLLabelElement>('dropzone'),
   ocrEngine: byId<HTMLSelectElement>('ocr-engine'),
   ocrProgress: byId<HTMLProgressElement>('ocr-progress'),
@@ -125,6 +129,9 @@ function errorMessage(err: unknown): string {
     return `${err.message} Nothing was sent. Make sure these items are redacted: ${err.residual.map((d) => KIND_LABEL[d.kind]).join(', ')}.`;
   }
   const text = err instanceof Error ? err.message : String(err);
+  const name = err instanceof Error ? err.name : '';
+  if (name === 'PasswordException') return 'This PDF is password-protected. Open it, save a copy without a password and try again.';
+  if (name === 'InvalidPDFException') return 'The PDF file is damaged or is not a PDF.';
   if (/app.?check/i.test(text)) return 'The cloud request was rejected by App Check. See "Firebase setup" in the README.';
   if (/on-device|LanguageModel|not available/i.test(text)) return `On-device AI is not available: ${text}`;
   return text;
@@ -250,21 +257,87 @@ async function loadText(text: string): Promise<void> {
 
 async function handleFile(file: File): Promise<void> {
   showError(null);
+  renderDocumentReport(null);
   el.ocrProgress.hidden = false;
   el.ocrProgress.value = 0;
   try {
     const engine = el.ocrEngine.value as OcrEngine;
-    const text = await readLetter(file, engine, ledger, (f) => {
+    const onProgress = (f: number): void => {
       el.ocrProgress.value = f;
-    });
+    };
+    // PDF and Word files are read here; scanned PDF pages go through the same
+    // text recognition as photos. Images return null and take the photo path.
+    const report = await readDocumentFile(file, (image) => recogniseText(image, engine, onProgress));
+    let text: string;
+    if (report) {
+      await ledger.record({
+        step: report.format === 'pdf' ? 'Read PDF' : 'Read Word file',
+        route: report.ocrPages && engine === 'nano' ? 'on-device' : 'local',
+        model: report.format === 'pdf' ? `pdf.js${report.ocrPages ? (engine === 'nano' ? ' + Gemini Nano (ONLY_ON_DEVICE)' : ' + Tesseract.js') : ''}` : 'Built-in .docx reader',
+        note: reportSummary(report),
+      });
+      renderDocumentReport(report);
+      text = report.text;
+    } else {
+      text = await readLetter(file, engine, ledger, onProgress);
+    }
     el.pasteInput.value = text;
     await loadText(text);
   } catch (err) {
-    showError(`Could not read the image: ${errorMessage(err)}`);
+    showError(`Could not read the file: ${errorMessage(err)}`);
   } finally {
     el.ocrProgress.hidden = true;
     el.fileInput.value = '';
+    el.docInput.value = '';
   }
+}
+
+/** What the PDF or Word file carries that the printed page does not show. Shown on the device only. */
+function renderDocumentReport(report: DocumentReport | null): void {
+  el.docReport.hidden = report === null;
+  if (!report) {
+    el.docReport.replaceChildren();
+    return;
+  }
+  const title =
+    report.format === 'pdf'
+      ? `PDF read on this device: ${report.pages ?? 0} page(s)${report.ocrPages ? `, ${report.ocrPages} scanned page(s) read with text recognition` : ''}.`
+      : 'Word file read on this device.';
+  const shown = report.hidden.slice(0, 12);
+  const kinds = new Set<HiddenKind>(report.hidden.map((i) => i.kind));
+  const anything = report.hidden.length > 0 || report.metadata.length > 0 || report.hasJavaScript === true;
+  replaceChildren(
+    el.docReport,
+    h('p', {}, h('strong', {}, title), ' The file was not uploaded.'),
+    anything
+      ? h(
+          'div',
+          { class: 'doc-hidden', role: 'note' },
+          h('p', {}, h('strong', {}, 'Found in the file but not on the printed page.'), ' Left out of the letter text and never sent:'),
+          shown.length
+            ? h(
+                'ul',
+                { class: 'plain' },
+                ...shown.map((i) => h('li', { class: 'small' }, h('strong', {}, HIDDEN_LABEL[i.kind]), ': ', h('span', { lang: 'de' }, i.text.length > 200 ? `${i.text.slice(0, 200)}…` : i.text))),
+              )
+            : null,
+          report.hidden.length > shown.length ? h('p', { class: 'muted small' }, `…and ${report.hidden.length - shown.length} more.`) : null,
+          kinds.has('white-text') || kinds.has('tiny-text') || kinds.has('hidden-text')
+            ? h('p', { class: 'small' }, 'Hidden text can contain personal data or instructions aimed at an AI. If any of it is part of the real letter, paste it into the text box yourself.')
+            : null,
+          report.metadata.length
+            ? h(
+                'details',
+                {},
+                h('summary', {}, `Document properties (${report.metadata.length}), e.g. who wrote the file`),
+                h('dl', {}, ...report.metadata.flatMap((m) => [h('dt', {}, m.label), h('dd', {}, m.value)])),
+              )
+            : null,
+          report.hasJavaScript ? h('p', { class: 'small' }, 'This PDF contains JavaScript. BriefSafe never runs it.') : null,
+        )
+      : h('p', { class: 'muted small' }, 'No hidden text, comments, tracked changes or document properties found.'),
+    ...report.notes.map((n) => h('p', { class: 'muted small' }, n)),
+  );
 }
 
 /* ----------------------------------------------------------------- triage */
@@ -796,7 +869,7 @@ ledger.subscribe((entries) => {
 function init(): void {
   for (const sample of SAMPLE_LETTERS) {
     el.samples.appendChild(
-      h('button', { type: 'button', class: 'chip', onClick: () => { el.pasteInput.value = sample.text; void loadText(sample.text); } }, sample.title),
+      h('button', { type: 'button', class: 'chip', onClick: () => { el.pasteInput.value = sample.text; renderDocumentReport(null); void loadText(sample.text); } }, sample.title),
     );
   }
 
@@ -818,10 +891,12 @@ function init(): void {
     renderExplainStep();
   });
 
-  el.fileInput.addEventListener('change', () => {
-    const file = el.fileInput.files?.[0];
-    if (file) void handleFile(file);
-  });
+  for (const input of [el.fileInput, el.docInput]) {
+    input.addEventListener('change', () => {
+      const file = input.files?.[0];
+      if (file) void handleFile(file);
+    });
+  }
   el.dropzone.addEventListener('dragover', (event) => {
     event.preventDefault();
     el.dropzone.classList.add('dragging');
@@ -855,7 +930,10 @@ function init(): void {
     }
   });
 
-  el.usePaste.addEventListener('click', () => void loadText(el.pasteInput.value));
+  el.usePaste.addEventListener('click', () => {
+    renderDocumentReport(null);
+    void loadText(el.pasteInput.value);
+  });
   el.viewHighlightBtn.addEventListener('click', () => setView(false));
   el.viewSplitBtn.addEventListener('click', () => setView(true));
   for (const pane of [el.splitOriginal, el.splitRedacted]) {
@@ -884,6 +962,7 @@ function init(): void {
     loadGeneration++;
     Object.assign(state, { text: '', modelDetections: [], customTerms: [], keep: new Set<string>(), redaction: null, deadlines: [], checkingNames: false });
     el.pasteInput.value = '';
+    renderDocumentReport(null);
     el.triage.hidden = true;
     el.stepReview.hidden = true;
     el.stepExplain.hidden = true;

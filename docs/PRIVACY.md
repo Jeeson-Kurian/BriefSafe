@@ -5,6 +5,9 @@
 | Data | Leaves the device? | Where to |
 |---|---|---|
 | Photo of the letter | Never | — |
+| PDF or Word file | Never: read in the browser | — |
+| Hidden content of a file (hidden or white text, comments, tracked deletions, attachments, author metadata) | Never: listed on the device and left out of the letter text | — |
+| pdf.js character maps, standard fonts, image decoders | Downloaded only when a PDF needs them (no letter data sent) | jsDelivr CDN, the same pinned pdf.js release |
 | Raw letter text | Never | — |
 | Redacted letter text + instructions | Only when you click **Send** and the send gate passes | Gemini via Firebase AI Logic |
 | Placeholder mapping (your real values) | Never | — |
@@ -41,6 +44,9 @@ Nothing is written to disk or to a server by BriefSafe. The only stored values a
 | Rules and model both miss a name | Name is visible in the highlighted preview and the payload preview; user can hide it |
 | A high-risk item survives redaction | Send gate blocks the request and names the item type |
 | Offline, no Gemini Nano | Explanation unavailable; redaction and deadlines still work |
+| A Word file hides text (vanish, white, 1-point) or a PDF carries notes and attachments | Listed on the device, left out of the letter text; the user can paste anything that really belongs to the letter |
+| A PDF contains JavaScript | Reported; never run (pdf.js runs no PDF scripts without a scripting sandbox, which BriefSafe does not load) |
+| Old .doc, password-protected or oversized file, ZIP bomb | Refused with a clear message: ZIP entries are capped at 20 MB after decompression, files at 25 MB |
 | Model returns malformed JSON | Error shown, nothing retried with more data |
 | Model alters or invents a placeholder | Variants repaired; unknown tokens trigger one retry, then are replaced by `[…]` |
 | No on-device voice for the language | Read-aloud disabled for that language; cloud voices are never used |
