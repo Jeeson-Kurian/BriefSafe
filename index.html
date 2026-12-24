@@ -26,6 +26,7 @@
           <button type="button" class="link-button" id="btn-download-model" hidden>Download</button></li>
         <li><span class="dot" id="status-network-dot"></span><span id="status-network">Network</span></li>
         <li><span class="dot" id="status-cloud-dot"></span><span id="status-cloud">Cloud AI</span></li>
+        <li><button type="button" class="link-button" id="btn-text-size" aria-pressed="false">Larger text</button></li>
       </ul>
     </header>
 
@@ -99,6 +100,7 @@
             <label for="language">Explain in</label>
             <select id="language"></select>
           </div>
+          <p class="muted small" id="language-note" hidden></p>
           <label class="toggle"><input type="checkbox" id="force-offline" /> Simulate offline (on-device only)</label>
           <details>
             <summary>Show exactly what will be sent</summary>

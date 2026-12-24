@@ -10,25 +10,85 @@ import { rehydrate } from './redactor.ts';
 import { cleanModelString, dataBlock, LETTER_BEGIN, LETTER_END, untrustedDataRules } from './untrusted.ts';
 import type { Detection, EntityKind, LetterExplanation, Urgency } from './types.ts';
 
+interface OutputLanguage {
+  /** Stable key, also stored in the browser; not always a BCP 47 tag (see `de-simple`). */
+  readonly code: string;
+  /** The language's own name, shown to the user. */
+  readonly label: string;
+  /** Unambiguous English name for the model; defaults to `label`. */
+  readonly prompt?: string;
+  /** Written right to left. */
+  readonly rtl?: boolean;
+  /** Less training data exists for this language, so the wording may be less reliable. */
+  readonly lessCommon?: boolean;
+}
+
+/**
+ * Explanation languages: the first twelve were the original set; the rest
+ * cover the largest groups of foreign citizens in Austria and Germany and the
+ * languages spoken by people who came through asylum procedures.
+ */
 export const OUTPUT_LANGUAGES = [
   { code: 'en', label: 'English' },
-  { code: 'de-simple', label: 'Deutsch (Einfache Sprache)' },
-  { code: 'tr', label: 'Türkçe' },
-  { code: 'ar', label: 'العربية' },
-  { code: 'uk', label: 'Українська' },
-  { code: 'ro', label: 'Română' },
-  { code: 'bs', label: 'Bosanski / Hrvatski / Srpski' },
-  { code: 'fa', label: 'فارسی' },
-  { code: 'hi', label: 'हिन्दी' },
-  { code: 'ml', label: 'മലയാളം' },
-  { code: 'es', label: 'Español' },
-  { code: 'fr', label: 'Français' },
-] as const;
+  { code: 'de-simple', label: 'Deutsch (Einfache Sprache)', prompt: 'German in "Einfache Sprache" (short sentences, common words)' },
+  { code: 'tr', label: 'Türkçe', prompt: 'Turkish' },
+  { code: 'ar', label: 'العربية', prompt: 'Arabic', rtl: true },
+  { code: 'uk', label: 'Українська', prompt: 'Ukrainian' },
+  { code: 'ro', label: 'Română', prompt: 'Romanian' },
+  { code: 'bs', label: 'Bosanski / Hrvatski / Srpski', prompt: 'Bosnian/Croatian/Serbian (Latin script)' },
+  { code: 'fa', label: 'فارسی', prompt: 'Persian (Farsi)', rtl: true },
+  { code: 'hi', label: 'हिन्दी', prompt: 'Hindi' },
+  { code: 'ml', label: 'മലയാളം', prompt: 'Malayalam' },
+  { code: 'es', label: 'Español', prompt: 'Spanish' },
+  { code: 'fr', label: 'Français', prompt: 'French' },
+  { code: 'prs', label: 'دری', prompt: 'Dari (Afghan Persian)', rtl: true },
+  { code: 'ps', label: 'پښتو', prompt: 'Pashto', rtl: true, lessCommon: true },
+  { code: 'ku', label: 'Kurdî (Kurmancî)', prompt: 'Kurmanji Kurdish (Latin script)', lessCommon: true },
+  { code: 'ckb', label: 'کوردی (سۆرانی)', prompt: 'Sorani Kurdish (Arabic script)', rtl: true, lessCommon: true },
+  { code: 'ur', label: 'اردو', prompt: 'Urdu', rtl: true },
+  { code: 'bn', label: 'বাংলা', prompt: 'Bengali' },
+  { code: 'so', label: 'Soomaali', prompt: 'Somali', lessCommon: true },
+  { code: 'ti', label: 'ትግርኛ', prompt: 'Tigrinya', lessCommon: true },
+  { code: 'ce', label: 'Нохчийн', prompt: 'Chechen', lessCommon: true },
+  { code: 'ru', label: 'Русский', prompt: 'Russian' },
+  { code: 'pl', label: 'Polski', prompt: 'Polish' },
+  { code: 'hu', label: 'Magyar', prompt: 'Hungarian' },
+  { code: 'sq', label: 'Shqip', prompt: 'Albanian' },
+  { code: 'bg', label: 'Български', prompt: 'Bulgarian' },
+  { code: 'mk', label: 'Македонски', prompt: 'Macedonian' },
+  { code: 'sk', label: 'Slovenčina', prompt: 'Slovak' },
+  { code: 'cs', label: 'Čeština', prompt: 'Czech' },
+  { code: 'sl', label: 'Slovenščina', prompt: 'Slovenian' },
+  { code: 'it', label: 'Italiano', prompt: 'Italian' },
+  { code: 'el', label: 'Ελληνικά', prompt: 'Greek' },
+  { code: 'pt', label: 'Português', prompt: 'Portuguese' },
+  { code: 'vi', label: 'Tiếng Việt', prompt: 'Vietnamese' },
+  { code: 'zh', label: '中文（简体）', prompt: 'Simplified Chinese' },
+] as const satisfies readonly OutputLanguage[];
 
 export type OutputLanguageCode = (typeof OUTPUT_LANGUAGES)[number]['code'];
 
+function findLanguage(code: string): OutputLanguage | undefined {
+  return (OUTPUT_LANGUAGES as readonly OutputLanguage[]).find((l) => l.code === code);
+}
+
 export function languageLabel(code: string): string {
-  return OUTPUT_LANGUAGES.find((l) => l.code === code)?.label ?? 'English';
+  return findLanguage(code)?.label ?? 'English';
+}
+
+/** The language name given to the model: English and unambiguous. */
+export function languagePromptName(code: string): string {
+  const language = findLanguage(code);
+  return language ? (language.prompt ?? language.label) : 'English';
+}
+
+export function isRtlLanguage(code: string): boolean {
+  return findLanguage(code)?.rtl === true;
+}
+
+/** True for languages where the model's wording may be less reliable. */
+export function isLessCommonLanguage(code: string): boolean {
+  return findLanguage(code)?.lessCommon === true;
 }
 
 /** Hard cap on what we send. Long letters are rare; this keeps cost and latency predictable. */
@@ -37,7 +97,7 @@ export const MAX_CLOUD_CHARS = 24_000;
 export const MAX_ON_DEVICE_CHARS = 6_000;
 
 export function buildCloudPrompt(redactedText: string, languageCode: string, today: string): string {
-  const language = languageCode === 'de-simple' ? 'German in "Einfache Sprache" (short sentences, common words)' : languageLabel(languageCode);
+  const language = languagePromptName(languageCode);
   // Parsed on the device and stated explicitly: models otherwise tend to count
   // relative periods from "today" instead of from the letter date.
   const letterDate = findLetterDate(redactedText);

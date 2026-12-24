@@ -5,9 +5,12 @@ import { detectWithDeviceModel, draftReply, explainLetter, quickGist, readLetter
 import type { OcrEngine } from './ai/ocr.ts';
 import { daysUntil, deadlineGrounding, extractDeadlines, type DeadlineGrounding } from './core/deadlines.ts';
 import { HIGH_RISK_KINDS } from './core/detectors.ts';
-import { buildCloudPrompt, OUTPUT_LANGUAGES } from './core/explanation.ts';
+import { buildCloudPrompt, isLessCommonLanguage, isRtlLanguage, OUTPUT_LANGUAGES } from './core/explanation.ts';
+import type { Country, HelpService } from './core/help.ts';
+import { letterSafety } from './core/safety.ts';
 import { buildIcs, type CalendarEvent } from './core/ics.ts';
 import { PrivacyLedger } from './core/ledger.ts';
+import { VERIFY_ADVICE, type ScamSignal } from './core/scam.ts';
 import { config } from './config.ts';
 import { redact, residualHighRisk, spanKey } from './core/redactor.ts';
 import { formatReply, guessRecipientName, REPLY_KINDS, SIGNATURE_PLACEHOLDER, type ReplyKind } from './core/reply.ts';
@@ -59,8 +62,8 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 }
 
 const ledger = new PrivacyLedger();
-const RTL_LANGUAGES = new Set(['ar', 'fa']);
 const LANGUAGE_KEY = 'briefsafe.language';
+const TEXT_SIZE_KEY = 'briefsafe.textSize';
 
 /* -------------------------------------------------------------- elements */
 
@@ -88,6 +91,8 @@ const el = {
   customTerm: byId<HTMLInputElement>('custom-term'),
   stepExplain: byId('step-explain'),
   language: byId<HTMLSelectElement>('language'),
+  languageNote: byId('language-note'),
+  textSize: byId<HTMLButtonElement>('btn-text-size'),
   forceOffline: byId<HTMLInputElement>('force-offline'),
   payloadPreview: byId('payload-preview'),
   gate: byId('gate-message'),
@@ -266,6 +271,7 @@ async function handleFile(file: File): Promise<void> {
 
 function renderTriage(gist: string | null): void {
   const t = triageLetter(state.text);
+  const { signals, country, services } = letterSafety(state.text);
   el.triage.hidden = false;
   const deadline =
     t.nextDeadline && t.daysLeft !== null
@@ -277,6 +283,55 @@ function renderTriage(gist: string | null): void {
     h('p', {}, deadline),
     gist ? h('p', { class: 'gist' }, h('span', { class: 'pill device' }, 'On-device AI'), ' ', gist) : null,
     t.evidence.length ? h('p', { class: 'muted small' }, 'Recognised from: ', ...t.evidence.flatMap((e, i) => [i ? ', ' : '', h('span', { lang: 'de' }, `„${e}“`)])) : null,
+    scamPanel(signals),
+    services.length
+      ? h(
+          'details',
+          { class: 'help' },
+          h('summary', {}, `Free help for this kind of letter (${services.length})`),
+          helpList(services, country),
+        )
+      : null,
+  );
+}
+
+/* ------------------------------------------------------------ safety help */
+
+function scamPanel(signals: readonly ScamSignal[]): HTMLElement | null {
+  const warnings = signals.filter((s) => s.severity === 'warning');
+  const checks = signals.filter((s) => s.severity === 'check');
+  if (warnings.length === 0 && checks.length === 0) return null;
+  const item = (s: ScamSignal) =>
+    h('li', {}, h('strong', {}, s.title), h('p', { class: 'small' }, s.detail), h('p', { class: 'muted small' }, 'In the letter: ', h('span', { lang: 'de' }, s.evidence)));
+  return h(
+    'div',
+    { class: warnings.length ? 'scam scam-warning' : 'scam scam-check', role: warnings.length ? 'alert' : 'note' },
+    warnings.length ? h('p', {}, h('strong', {}, `Warning signs of a scam (${warnings.length})`)) : h('p', {}, h('strong', {}, 'Before you pay')),
+    warnings.length ? h('ul', { class: 'plain' }, ...warnings.map(item)) : null,
+    checks.length ? h('ul', { class: 'plain' }, ...checks.map(item)) : null,
+    warnings.length ? h('p', { class: 'small' }, VERIFY_ADVICE) : null,
+  );
+}
+
+function helpList(services: readonly HelpService[], country: Country | null): HTMLElement {
+  return h(
+    'div',
+    {},
+    h(
+      'ul',
+      { class: 'help-list' },
+      ...services.map((s) =>
+        h(
+          'li',
+          {},
+          h('a', { href: s.url, target: '_blank', rel: 'noopener noreferrer' }, s.name),
+          country === null ? h('span', { class: 'pill' }, s.country === 'AT' ? 'Austria' : 'Germany') : null,
+          h('p', { class: 'small' }, s.helpsWith),
+          h('p', { class: 'muted small' }, s.cost),
+        ),
+      ),
+    ),
+    h('p', { class: 'muted small' }, 'Links open the service\'s own website. BriefSafe sends nothing to these services.'),
   );
 }
 
@@ -416,6 +471,8 @@ function renderExplainStep(): void {
   el.stepExplain.hidden = false;
   const today = new Date().toISOString().slice(0, 10);
   el.payloadPreview.textContent = buildCloudPrompt(r.redactedText, currentLanguage(), today);
+  el.languageNote.hidden = !isLessCommonLanguage(currentLanguage());
+  el.languageNote.textContent = 'AI translations in this language can be less reliable. Check important points, such as dates and amounts, with the original letter or a counselling service.';
 
   const residual = residualHighRisk(r.redactedText, { blockNames: config.blockResidualNames });
   if (!isCloudConfigured()) {
@@ -479,7 +536,7 @@ function countdown(date: string): string {
 function renderResult(e: LetterExplanation, route: ExplainRoute): void {
   el.stepResult.hidden = false;
   const outputLang = route === 'cloud' ? currentLanguage() : 'en';
-  el.result.setAttribute('dir', RTL_LANGUAGES.has(outputLang) ? 'rtl' : 'ltr');
+  el.result.setAttribute('dir', isRtlLanguage(outputLang) ? 'rtl' : 'ltr');
   el.result.setAttribute('lang', speechLang(outputLang));
 
   const events: CalendarEvent[] = [];
@@ -489,7 +546,7 @@ function renderResult(e: LetterExplanation, route: ExplainRoute): void {
     .map((d) => {
       const grounding = deadlineGrounding(d.date, state.text, state.deadlines);
       const basis = state.deadlines.find((c) => c.date === d.date && c.basis)?.basis;
-      events.push({ date: d.date, title: d.description || 'Deadline', description: `${d.consequence}\n\nFrom BriefSafe. Check the original letter.` });
+      events.push({ date: d.date, title: d.description || 'Deadline', description: `${d.consequence}\n\nAI-generated by BriefSafe. Check the original letter.` });
       return h(
         'li',
         { class: `deadline ${grounding}` },
@@ -510,7 +567,7 @@ function renderResult(e: LetterExplanation, route: ExplainRoute): void {
   const extra = state.deadlines.filter((c) => !mentioned.has(c.date));
   for (const c of extra) {
     const grounding = deadlineGrounding(c.date, state.text, state.deadlines);
-    events.push({ date: c.date, title: 'Possible deadline', description: c.evidence });
+    events.push({ date: c.date, title: 'Possible deadline', description: `${c.evidence}\n\nFound by BriefSafe's date check in the letter. Check the original letter.` });
     deadlineRows.push(
       h(
         'li',
@@ -525,6 +582,7 @@ function renderResult(e: LetterExplanation, route: ExplainRoute): void {
   // Gemini Nano's short offline answer has no sender or letter type; the
   // rule-based triage already knows the letter type.
   const triage = triageLetter(state.text);
+  const help = letterSafety(state.text);
   const sender = e.sender && e.sender !== 'Unknown sender' ? e.sender : null;
   const documentType = e.documentType && e.documentType !== 'Letter' ? e.documentType : triage.category !== 'information' ? triage.label : 'Letter';
 
@@ -546,6 +604,12 @@ function renderResult(e: LetterExplanation, route: ExplainRoute): void {
   replaceChildren(
     el.result,
     h('div', { class: 'result-head' }, h('span', { class: `urgency urgency-${e.urgency}` }, urgencyLabel(e.urgency)), readAloudButton(e, outputLang)),
+    h(
+      'p',
+      { class: 'ai-notice', role: 'note' },
+      h('span', { class: 'badge ai' }, 'AI-generated'),
+      ' General information, not legal advice. Check dates and amounts against the original letter.',
+    ),
     nextDeadline,
     h('p', { class: 'meta' }, sender ? `${sender} · ${documentType}` : documentType),
     h('p', { class: 'summary' }, e.summary),
@@ -579,6 +643,7 @@ function renderResult(e: LetterExplanation, route: ExplainRoute): void {
       ? h('section', {}, h('h3', {}, 'Official terms'), h('dl', { class: 'glossary' }, ...e.glossary.flatMap((g) => [h('dt', { lang: 'de' }, g.term), h('dd', {}, g.explanation)])))
       : null,
     e.caveats.length ? h('section', {}, h('h3', {}, 'Please note'), h('ul', { class: 'plain caveats' }, ...e.caveats.map((c) => h('li', {}, c)))) : null,
+    help.services.length ? h('section', { class: 'help' }, h('h3', {}, 'Get free help'), helpList(help.services, help.country)) : null,
     route === 'cloud' && isCloudConfigured() ? replySection() : null,
     h(
       'p',
@@ -650,6 +715,12 @@ function replySection(): HTMLElement {
       const letter = formatReply(draft, signature.value);
       replaceChildren(
         output,
+        h(
+          'p',
+          { class: 'ai-notice', role: 'note' },
+          h('span', { class: 'badge ai' }, 'AI-generated draft'),
+          ' Read every sentence and correct it before you send it. Not legal advice.',
+        ),
         h(
           'p',
           { class: 'muted small' },
@@ -761,6 +832,27 @@ function init(): void {
     el.dropzone.classList.remove('dragging');
     const file = event.dataTransfer?.files[0];
     if (file) void handleFile(file);
+  });
+
+  let largeText = false;
+  try {
+    largeText = localStorage.getItem(TEXT_SIZE_KEY) === 'large';
+  } catch {
+    // Storage can be unavailable; the default size is fine.
+  }
+  const applyTextSize = (): void => {
+    document.documentElement.dataset.textSize = largeText ? 'large' : 'normal';
+    el.textSize.setAttribute('aria-pressed', String(largeText));
+  };
+  applyTextSize();
+  el.textSize.addEventListener('click', () => {
+    largeText = !largeText;
+    applyTextSize();
+    try {
+      localStorage.setItem(TEXT_SIZE_KEY, largeText ? 'large' : 'normal');
+    } catch {
+      // ignore
+    }
   });
 
   el.usePaste.addEventListener('click', () => void loadText(el.pasteInput.value));

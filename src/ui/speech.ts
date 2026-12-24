@@ -7,13 +7,17 @@
  * chosen language, read-aloud is disabled for it instead of falling back.
  */
 
+/** BCP 47 tag per explanation language: used for `lang` attributes and to pick a voice. */
 const BCP47: Readonly<Record<string, string>> = {
   en: 'en', 'de-simple': 'de', tr: 'tr', ar: 'ar', uk: 'uk', ro: 'ro', bs: 'hr',
   fa: 'fa', hi: 'hi', ml: 'ml', es: 'es', fr: 'fr',
+  prs: 'fa-AF', ps: 'ps', ku: 'ku', ckb: 'ckb', ur: 'ur', bn: 'bn', so: 'so', ti: 'ti', ce: 'ce',
+  ru: 'ru', pl: 'pl', hu: 'hu', sq: 'sq', bg: 'bg', mk: 'mk', sk: 'sk', cs: 'cs', sl: 'sl',
+  it: 'it', el: 'el', pt: 'pt', vi: 'vi', zh: 'zh-CN',
 };
 
 /** Languages close enough to share voices when no exact match exists. */
-const FALLBACK: Readonly<Record<string, readonly string[]>> = { hr: ['bs', 'sr'] };
+const FALLBACK: Readonly<Record<string, readonly string[]>> = { hr: ['bs', 'sr'], 'fa-AF': ['fa'], 'zh-CN': ['zh'] };
 
 export function speechLang(code: string): string {
   return BCP47[code] ?? 'en';
@@ -35,7 +39,8 @@ export async function findLocalVoice(code: string): Promise<SpeechSynthesisVoice
   const prefixes = [lang, ...(FALLBACK[lang] ?? [])];
   const voices = (await loadVoices()).filter((v) => v.localService);
   for (const prefix of prefixes) {
-    const voice = voices.find((v) => v.lang.toLowerCase().startsWith(prefix));
+    const wanted = prefix.toLowerCase();
+    const voice = voices.find((v) => v.lang.toLowerCase().replace('_', '-').startsWith(wanted));
     if (voice) return voice;
   }
   return null;
