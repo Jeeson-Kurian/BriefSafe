@@ -1,6 +1,34 @@
 # Changelog
 
-## Unreleased (mobile branch)
+## 1.2.0 – 2026-12
+
+### Safety and help
+- Scam warning signs, found on the device before anything is sent: payment with gift-card codes or cryptocurrency, requests to send a PIN or TAN, a foreign bank account or messenger contact in a letter from an "authority", unusual links, premium-rate numbers, a deadline of hours combined with threats. Each rule is tested against scam examples and against 400 generated genuine letters, which raise no warning
+- "Before you pay" checks for debt collection letters (Rechtsdienstleistungsregister, GISA) and QR codes
+- Free help next to every letter: state-recognised debt counselling, free legal information, migration counselling, consumer and fraud advice for Austria or Germany, chosen by letter type and country. Every entry and cost statement is sourced in docs/HELP_SOURCES.md
+- Every explanation and reply draft is labelled "AI-generated", with "not legal advice", for EU AI Act Article 50 transparency; calendar entries say whether a date came from the AI or from the letter
+
+### PDF and Word letters
+- Open PDF and Word (.docx) files next to photos. Everything is read in the browser; scanned PDF pages go through the same text recognition as photos (up to 5 pages)
+- What a file hides is listed and left out of the letter text: hidden, white and 1-point text, comments, tracked deletions, notes, attachments, author and company metadata, embedded JavaScript (never run). Hidden instructions aimed at an AI cannot reach the model this way
+- The Word reader has no dependency (ZIP and XML parsing in `src/core`, browser DecompressionStream) and caps every part at 20 MB to stop ZIP bombs; pdf.js (legacy build, so older phones work) is loaded only when a PDF is opened
+
+### Gemini Nano on Android phones (counsellor app)
+- On phones with Android AICore, Gemini Nano runs through the ML Kit GenAI Prompt API (new local module `mobile/modules/briefsafe-nano`)
+- A second name check with the web app's prompt and rule: a hint counts only if it occurs literally in the letter
+- "Explain on this phone": a shorter English explanation of the redacted text, with nothing sent and therefore no consent step; invented placeholders are removed, and the answer is labelled "AI-generated on this phone"
+- Phones without AICore, iPhones and the emulator work exactly as before; covered by five new engine tests with a fake model
+- The mobile README no longer says the app lives on the `mobile` branch
+
+### Languages and accessibility
+- 35 explanation languages, up from 12: Dari, Pashto, Kurmanji and Sorani Kurdish, Urdu, Bengali, Somali, Tigrinya, Chechen, Russian, Polish, Hungarian, Albanian, Bulgarian, Macedonian, Slovak, Czech, Slovenian, Italian, Greek, Portuguese, Vietnamese and Chinese
+- The model gets an unambiguous English language name; right-to-left scripts are laid out right to left on web and mobile; less common languages show a note to double-check dates and amounts
+- "Larger text" switch (remembered on the device)
+
+### Privacy fix
+- IBANs from every country in the SWIFT IBAN registry are detected, redacted and stopped by the send gate. Before, only 25 European countries were known, so a Lithuanian, Maltese, Turkish or Ukrainian IBAN could reach the cloud unredacted
+
+### Counsellor app (merged into main on 30 Nov)
 
 - Counsellor app for Android and iOS in `mobile/` (Expo SDK 57): on-device text recognition (ML Kit / Apple Vision), optional on-device name model (OpenAI Privacy Filter via ExecuTorch), cloud explanation through Firebase AI Logic with App Check, privacy receipt, in-memory sessions that end when the app is left, screenshots blocked
 - `src/core` runs on React Native: no regex depends on the `d` flag, letter classes fall back to explicit ranges where `\p{…}` is missing, the ledger takes an injected SHA-256 function; redactions are byte-identical to before on 400+ generated letters

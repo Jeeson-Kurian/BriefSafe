@@ -6,21 +6,26 @@
 
 BriefSafe explains official German letters (tax office, municipality, insurer, landlord, court) in your language and helps you answer them. Names, addresses, IBANs, tax and social security numbers are removed **on your device** first. Only the redacted text reaches Gemini in the cloud, and your data is put back into the answer locally.
 
-> Built for **#BuildHybridAI 2026** · Firebase AI Logic hybrid inference · Web (Chrome) · **Live: [briefsafe-45263.web.app](https://briefsafe-45263.web.app)**
+> Built for **#BuildHybridAI 2026** · Firebase AI Logic hybrid inference · Web, plus a counsellor app for [Android and iOS](mobile/README.md) · **Live: [briefsafe-45263.web.app](https://briefsafe-45263.web.app)**
 
-[![CI](https://github.com/Jeeson-Kurian/BreifSafe/actions/workflows/ci.yml/badge.svg)](https://github.com/Jeeson-Kurian/BreifSafe/actions/workflows/ci.yml)
+[![CI](https://github.com/Jeeson-Kurian/BriefSafe/actions/workflows/ci.yml/badge.svg)](https://github.com/Jeeson-Kurian/BriefSafe/actions/workflows/ci.yml)
+[![Live demo](https://img.shields.io/badge/live_demo-briefsafe--45263.web.app-1a73e8)](https://briefsafe-45263.web.app)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
-**Scan → protect → understand → act**
+**Scan or open → protect → understand → act**
 
 | | |
 |---|---|
+| **Photos, PDF and Word files** | Read on the device; scanned PDF pages go through text recognition. Hidden text, white or 1-point text, comments, tracked deletions, attachments and author metadata are listed and left out, so nothing hidden is sent and hidden instructions cannot reach the AI |
 | **Quick look** before anything is sent | Letter type, urgency and next deadline from rules; a one-line gist from Gemini Nano on the device |
 | **You see vs. the cloud sees** | Side-by-side view of the letter and the exact payload, every item linked to its placeholder |
-| **Explanation in 12 languages** | Summary, steps, amounts, official terms, caveats; read aloud with on-device voices |
+| **Explanation in 35 languages** | Summary, steps, amounts, official terms, caveats, from Dari and Tigrinya to Slovenian; right-to-left scripts laid out correctly; read aloud with on-device voices |
+| **Scam warning signs** | Gift-card or crypto payment, requests for a PIN, foreign bank accounts or messenger contact from an "authority", premium-rate numbers: found on the device before anything is sent |
+| **Free help next to every letter** | Debt counselling, free legal information, migration counselling and fraud advice for Austria or Germany, chosen by letter type; every entry sourced ([docs/HELP_SOURCES.md](docs/HELP_SOURCES.md)) |
 | **Deadlines you can trust** | Every AI date checked against the letter: *Found in letter*, *Calculated from the letter* (periods such as "binnen zwei Wochen") or *Inferred by AI, check it*; calendar export |
 | **Reply drafting** | Formal German reply (extension, instalments, question, documents enclosed), written in the cloud from placeholders, completed on the device |
 | **Privacy receipt** | Every step, where it ran, the exact characters sent and their SHA-256 |
+| **Clearly labelled AI** | Every explanation and reply draft is marked "AI-generated, not legal advice" (EU AI Act Article 50); larger-text switch |
 | **Offline** | Installable app; Gemini Nano explains the letter with no network |
 
 | What you see vs. what the cloud receives | The explanation, with every step in the privacy ledger |
@@ -46,6 +51,7 @@ Pasting the letter into a chatbot works, but it uploads the most sensitive data 
 | Step | Runs | Firebase AI Logic mode | Sees personal data? |
 |---|---|---|---|
 | Read photo | Tesseract WASM, or Gemini Nano | `ONLY_ON_DEVICE` | Yes, never leaves the tab |
+| Read PDF or Word file | pdf.js / built-in .docx reader; scans via the photo path | — | Yes, never leaves the tab; hidden content is listed and left out |
 | Quick look | Rules + Gemini Nano | `ONLY_ON_DEVICE` | Yes, never leaves the tab |
 | Find personal data | Rules + Gemini Nano | `ONLY_ON_DEVICE` | Yes, never leaves the tab |
 | Redact, send gate | Browser | — | Yes, never leaves the tab |
@@ -138,8 +144,8 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/PRIVACY.md](docs/
 Requirements: Node.js 22.18+, desktop Chrome 148+ for Gemini Nano (Prompt API enabled by default).
 
 ```bash
-git clone https://github.com/Jeeson-Kurian/BreifSafe.git
-cd BreifSafe
+git clone https://github.com/Jeeson-Kurian/BriefSafe.git
+cd BriefSafe
 npm install
 cp .env.example .env.local   # Firebase web config, see below
 npm run dev                  # http://localhost:5173
@@ -191,6 +197,11 @@ src/core/        Pure, tested logic (no browser, no network)
   reply.ts         Reply drafting prompts and validation
   ledger.ts        Privacy receipt
   ics.ts           RFC 5545 calendar export
+  docx.ts          Word reader: visible text, hidden content report
+  zip.ts           Minimal ZIP reader with size limits
+  documents.ts     Shared types for PDF and Word letters
+  scam.ts          Scam warning signs, tested against genuine letters
+  help.ts          Free help services for AT and DE, chosen by letter type
   unicode.ts       Letter classes that also work on React Native (Hermes)
   cloud-contract.ts Placeholder contract around every cloud call (web and mobile)
 src/ai/          Firebase AI Logic (ONLY_ON_DEVICE / ONLY_IN_CLOUD), OCR, pipeline
@@ -211,9 +222,7 @@ public/          Icons, web manifest, service worker
 
 ## Roadmap
 
-- Counsellor app for Android and iOS: in progress on the `mobile` branch (see `mobile/README.md`)
-- PDF letters (text layer read in the browser)
-- Local directory of free counselling services
+- Counsellor app for Android and iOS: first version in [`mobile/`](mobile/README.md), built and smoke-tested on an Android emulator in CI; store release next
 
 ## How this was built
 

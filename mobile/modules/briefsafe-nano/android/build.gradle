@@ -1,0 +1,25 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.briefsafenano'
+version = '0.1.0'
+
+android {
+  namespace "expo.modules.briefsafenano"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+  }
+  lintOptions {
+    abortOnError false
+  }
+}
+
+dependencies {
+  // Gemini Nano through Android AICore (ML Kit GenAI Prompt API). Needs API 26+;
+  // the model itself is managed by AICore on supported phones.
+  implementation 'com.google.mlkit:genai-prompt:1.0.0'
+  implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0'
+}

@@ -26,6 +26,17 @@ export interface PiiDetector {
   detect(text: string): Promise<readonly PiiSpan[]>;
 }
 
+/**
+ * A general on-device language model (Gemini Nano through Android AICore).
+ * Optional: it adds a second name check and an offline English explanation.
+ * Prompts and answers stay on the phone.
+ */
+export interface DeviceModel {
+  /** Shown in the privacy ledger. */
+  readonly label: string;
+  generate(prompt: string): Promise<string>;
+}
+
 /** Cloud model for *redacted* text only. */
 export interface CloudExplainer {
   /** Shown in the privacy ledger, e.g. "gemini-3.5-flash-lite (Firebase AI Logic)". */
