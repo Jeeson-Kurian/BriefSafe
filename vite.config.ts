@@ -6,9 +6,11 @@ export default defineConfig({
     sourcemap: true,
     rollupOptions: {
       output: {
-        // Keep the Firebase SDK and the OCR engine in their own cached chunks.
-        manualChunks: {
-          firebase: ['firebase/app', 'firebase/app-check', 'firebase/ai'],
+        // Keep the Firebase SDK in its own cached chunk. The function form works
+        // with Rollup (Vite 7) and Rolldown (Vite 8), which no longer accepts
+        // the object form. The OCR engine is loaded on demand in its own chunk.
+        manualChunks(id: string) {
+          return /[\\/]node_modules[\\/](?:firebase|@firebase)[\\/]/.test(id) ? 'firebase' : undefined;
         },
       },
     },

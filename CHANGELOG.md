@@ -20,12 +20,16 @@
 - Phones without AICore, iPhones and the emulator work exactly as before; covered by five new engine tests with a fake model
 - The mobile README no longer says the app lives on the `mobile` branch
 
+### Build
+- Ready for Firebase 13 and Vite 8: the photo part carries Firebase 13's `type` tag (still valid for Firebase 12), and the Firebase chunk uses the function form of `manualChunks`, which both Rollup and Rolldown accept
+
 ### Languages and accessibility
 - 35 explanation languages, up from 12: Dari, Pashto, Kurmanji and Sorani Kurdish, Urdu, Bengali, Somali, Tigrinya, Chechen, Russian, Polish, Hungarian, Albanian, Bulgarian, Macedonian, Slovak, Czech, Slovenian, Italian, Greek, Portuguese, Vietnamese and Chinese
 - The model gets an unambiguous English language name; right-to-left scripts are laid out right to left on web and mobile; less common languages show a note to double-check dates and amounts
 - "Larger text" switch (remembered on the device)
 
 ### Privacy fix
+- Gemini Nano text recognition could send the raw photo to the cloud in browsers without on-device AI: Firebase AI Logic 12 routes even `ONLY_ON_DEVICE` requests to the cloud when the browser has no `LanguageModel` API (fixed upstream in `@firebase/ai` 3.2.0). Every on-device call now checks the model first and stops with "nothing was sent", the option is disabled where the model is missing, and a test fails the build if an on-device call skips the check. The name check, quick look and offline explanation were already limited to an available model
 - IBANs from every country in the SWIFT IBAN registry are detected, redacted and stopped by the send gate. Before, only 25 European countries were known, so a Lithuanian, Maltese, Turkish or Ukrainian IBAN could reach the cloud unredacted
 
 ### Counsellor app (merged into main on 30 Nov)

@@ -27,6 +27,31 @@ function api(): ChromeLanguageModel | undefined {
   return (globalThis as { LanguageModel?: ChromeLanguageModel }).LanguageModel;
 }
 
+/** Thrown before an on-device call when Gemini Nano is missing or not ready. Nothing was sent. */
+export class DeviceModelUnavailableError extends Error {
+  readonly availability: DeviceAvailability;
+  constructor(availability: DeviceAvailability) {
+    super(
+      availability === 'unsupported'
+        ? 'This browser has no built-in Gemini Nano, so nothing was sent. Use Tesseract or desktop Chrome.'
+        : `Gemini Nano is ${availability} in this browser, so nothing was sent.`,
+    );
+    this.name = 'DeviceModelUnavailableError';
+    this.availability = availability;
+  }
+}
+
+/**
+ * Fails closed before every ONLY_ON_DEVICE call. Firebase AI Logic 12 sends
+ * ONLY_ON_DEVICE requests to the cloud when the browser has no LanguageModel
+ * API (fixed upstream in @firebase/ai 3.2.0), so BriefSafe checks the model
+ * itself and never relies on the SDK alone for this guarantee.
+ */
+export async function assertDeviceModelReady(): Promise<void> {
+  const availability = await getDeviceAvailability();
+  if (availability !== 'available') throw new DeviceModelUnavailableError(availability);
+}
+
 export async function getDeviceAvailability(): Promise<DeviceAvailability> {
   const lm = api();
   if (!lm) return 'unsupported';
