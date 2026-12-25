@@ -9,6 +9,7 @@
  * ONLY_ON_DEVICE mode. Better on skewed phone photos, but needs the
  * `prompt-api-for-gemini-nano-multimodal-input` Chrome flag.
  */
+import { assertDeviceModelReady } from './device-model.ts';
 import { getModels } from './firebase.ts';
 
 export type OcrEngine = 'tesseract' | 'nano';
@@ -60,10 +61,15 @@ async function recogniseWithTesseract(image: Blob, onProgress: (fraction: number
 }
 
 async function recogniseWithNano(image: Blob): Promise<string> {
+  // The raw photo must never reach the cloud: check the model before calling.
+  await assertDeviceModelReady();
   const { onDevice } = getModels();
+  // `type` is required by Firebase 13 and ignored by Firebase 12, which
+  // accepts the extra property because the part is not an object literal here.
+  const photo = { type: 'inlineData' as const, inlineData: { data: await toBase64(image), mimeType: 'image/jpeg' } };
   const result = await onDevice.generateContent([
     'Transcribe all text in this photo of a German letter exactly as written, line by line. Output only the text.',
-    { inlineData: { data: await toBase64(image), mimeType: 'image/jpeg' } },
+    photo,
   ]);
   return result.response.text();
 }

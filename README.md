@@ -12,16 +12,20 @@ BriefSafe explains official German letters (tax office, municipality, insurer, l
 [![Live demo](https://img.shields.io/badge/live_demo-briefsafe--45263.web.app-1a73e8)](https://briefsafe-45263.web.app)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
-**Scan → protect → understand → act**
+**Scan or open → protect → understand → act**
 
 | | |
 |---|---|
+| **Photos, PDF and Word files** | Read on the device; scanned PDF pages go through text recognition. Hidden text, white or 1-point text, comments, tracked deletions, attachments and author metadata are listed and left out, so nothing hidden is sent and hidden instructions cannot reach the AI |
 | **Quick look** before anything is sent | Letter type, urgency and next deadline from rules; a one-line gist from Gemini Nano on the device |
 | **You see vs. the cloud sees** | Side-by-side view of the letter and the exact payload, every item linked to its placeholder |
-| **Explanation in 12 languages** | Summary, steps, amounts, official terms, caveats; read aloud with on-device voices |
+| **Explanation in 35 languages** | Summary, steps, amounts, official terms, caveats, from Dari and Tigrinya to Slovenian; right-to-left scripts laid out correctly; read aloud with on-device voices |
+| **Scam warning signs** | Gift-card or crypto payment, requests for a PIN, foreign bank accounts or messenger contact from an "authority", premium-rate numbers: found on the device before anything is sent |
+| **Free help next to every letter** | Debt counselling, free legal information, migration counselling and fraud advice for Austria or Germany, chosen by letter type; every entry sourced ([docs/HELP_SOURCES.md](docs/HELP_SOURCES.md)) |
 | **Deadlines you can trust** | Every AI date checked against the letter: *Found in letter*, *Calculated from the letter* (periods such as "binnen zwei Wochen") or *Inferred by AI, check it*; calendar export |
 | **Reply drafting** | Formal German reply (extension, instalments, question, documents enclosed), written in the cloud from placeholders, completed on the device |
 | **Privacy receipt** | Every step, where it ran, the exact characters sent and their SHA-256 |
+| **Clearly labelled AI** | Every explanation and reply draft is marked "AI-generated, not legal advice" (EU AI Act Article 50); larger-text switch |
 | **Offline** | Installable app; Gemini Nano explains the letter with no network |
 
 | What you see vs. what the cloud receives | The explanation, with every step in the privacy ledger |
@@ -47,6 +51,7 @@ Pasting the letter into a chatbot works, but it uploads the most sensitive data 
 | Step | Runs | Firebase AI Logic mode | Sees personal data? |
 |---|---|---|---|
 | Read photo | Tesseract WASM, or Gemini Nano | `ONLY_ON_DEVICE` | Yes, never leaves the tab |
+| Read PDF or Word file | pdf.js / built-in .docx reader; scans via the photo path | — | Yes, never leaves the tab; hidden content is listed and left out |
 | Quick look | Rules + Gemini Nano | `ONLY_ON_DEVICE` | Yes, never leaves the tab |
 | Find personal data | Rules + Gemini Nano | `ONLY_ON_DEVICE` | Yes, never leaves the tab |
 | Redact, send gate | Browser | — | Yes, never leaves the tab |
@@ -56,7 +61,7 @@ Pasting the letter into a chatbot works, but it uploads the most sensitive data 
 
 The small on-device model handles everything that needs the raw letter; the large cloud model does the reasoning and language work on text that no longer says who you are.
 
-**Why explicit `ONLY_*` modes and not `PREFER_ON_DEVICE`?** `PREFER_*` falls back silently. For BriefSafe that would mean the raw letter *could* reach the cloud whenever Gemini Nano is missing. Raw-text steps therefore fail closed with `ONLY_ON_DEVICE`, and the app routes explicitly, so the privacy receipt states the true source of every call.
+**Why explicit `ONLY_*` modes and not `PREFER_ON_DEVICE`?** `PREFER_*` falls back silently. For BriefSafe that would mean the raw letter *could* reach the cloud whenever Gemini Nano is missing. Raw-text steps therefore fail closed with `ONLY_ON_DEVICE`, and the app routes explicitly, so the privacy receipt states the true source of every call. BriefSafe does not rely on the SDK alone for this: Firebase AI Logic 12 sends even `ONLY_ON_DEVICE` requests to the cloud when the browser has no on-device API (fixed upstream in `@firebase/ai` 3.2.0). Every on-device call therefore checks Chrome's model first and stops if it is missing, and a test fails the build if a new on-device call skips that check.
 
 ```mermaid
 flowchart LR
@@ -192,6 +197,11 @@ src/core/        Pure, tested logic (no browser, no network)
   reply.ts         Reply drafting prompts and validation
   ledger.ts        Privacy receipt
   ics.ts           RFC 5545 calendar export
+  docx.ts          Word reader: visible text, hidden content report
+  zip.ts           Minimal ZIP reader with size limits
+  documents.ts     Shared types for PDF and Word letters
+  scam.ts          Scam warning signs, tested against genuine letters
+  help.ts          Free help services for AT and DE, chosen by letter type
   unicode.ts       Letter classes that also work on React Native (Hermes)
   cloud-contract.ts Placeholder contract around every cloud call (web and mobile)
 src/ai/          Firebase AI Logic (ONLY_ON_DEVICE / ONLY_IN_CLOUD), OCR, pipeline
@@ -203,18 +213,18 @@ docs/            Architecture, privacy, demo script, user study kit, asset promp
 public/          Icons, web manifest, service worker
 ```
 
-## Limitations
+## Limitations and safeguards
 
 - Redaction is a strong safeguard, not a guarantee: unusual layouts can hide a name from rules and model alike. That is why the review step shows both the letter and the exact payload before anything is sent.
 - Relative deadlines are counted from the letter date; the legal start is often the delivery date. BriefSafe shows the earliest plausible date and says so.
-- Gemini Nano runs in desktop Chrome with the model downloaded. Phones and other browsers keep the full privacy guarantee (rules, send gate, review) but without on-device AI hints or the offline explanation.
+- In the web app, Gemini Nano runs in desktop Chrome with the model downloaded; the counsellor app uses it on Android phones with AICore, which has not yet been tested on a real device. Everywhere else BriefSafe keeps the full privacy guarantee (rules, send gate, review) without on-device AI hints or the offline explanation, and on-device steps stop instead of falling back to the cloud.
 - Replies are procedural only. BriefSafe does not draft legal objections and is not legal advice.
 
 ## Roadmap
 
-- Counsellor app for Android and iOS: first version in [`mobile/`](mobile/README.md), built and smoke-tested on an Android emulator in CI; store release next
-- PDF and DOCX letters, with hidden content and metadata removed before anything is read
-- Local directory of free counselling services
+- Store release of the counsellor app ([`mobile/`](mobile/README.md)), which is built and smoke-tested on an Android emulator in CI
+- Measure Gemini Nano on real Android phones with AICore
+- An independent privacy and security review, and a pilot with counselling services in Carinthia
 
 ## How this was built
 
