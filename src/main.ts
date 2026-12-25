@@ -177,6 +177,13 @@ async function refreshDeviceStatus(): Promise<void> {
     unsupported: 'On-device AI: needs Chrome 139+ (desktop)',
   };
   el.deviceStatus.textContent = text[state.device];
+  // Gemini Nano text recognition only where the model can actually run.
+  const nanoOcr = el.ocrEngine.querySelector<HTMLOptionElement>('option[value="nano"]');
+  if (nanoOcr) {
+    nanoOcr.disabled = state.device !== 'available';
+    nanoOcr.textContent = state.device === 'available' ? 'Gemini Nano (on-device, experimental)' : 'Gemini Nano (needs on-device AI in desktop Chrome)';
+    if (nanoOcr.disabled && el.ocrEngine.value === 'nano') el.ocrEngine.value = 'tesseract';
+  }
   setDot(el.deviceDot, state.device === 'available' ? 'ok' : state.device === 'downloadable' || state.device === 'downloading' ? 'warn' : 'off');
   el.downloadModel.hidden = state.device !== 'downloadable';
   updateExplainButton();

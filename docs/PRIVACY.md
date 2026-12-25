@@ -27,7 +27,7 @@ Nothing is written to disk or to a server by BriefSafe. The only stored values a
 **In scope**
 
 - Accidental disclosure of identifying data to a cloud AI provider.
-- Silent fallback from on-device to cloud inference with raw data. Prevented by `ONLY_ON_DEVICE` for every raw-text step.
+- Silent fallback from on-device to cloud inference with raw data. Prevented twice: `ONLY_ON_DEVICE` for every raw-text step, and BriefSafe's own check that Chrome's on-device model is present and ready before each such call. The second check matters because Firebase AI Logic 12 sends `ONLY_ON_DEVICE` requests to the cloud in browsers without the on-device API (fixed upstream in `@firebase/ai` 3.2.0); `tests/device-model.test.ts` fails if an on-device call skips it.
 - Model hallucination of redactions or deadlines. Model hints must match the text literally; deadlines are grounded against a deterministic parser.
 - Injection of markup through letter content. All rendering uses `textContent`.
 
@@ -42,6 +42,7 @@ Nothing is written to disk or to a server by BriefSafe. The only stored values a
 | Situation | Behaviour |
 |---|---|
 | Gemini Nano not available | Rule-based redaction only; user is told; cloud call still possible after review |
+| Gemini Nano text recognition chosen in a browser without on-device AI | The option is disabled; if it is called anyway, the on-device check stops it with "nothing was sent" |
 | Rules and model both miss a name | Name is visible in the highlighted preview and the payload preview; user can hide it |
 | A high-risk item survives redaction | Send gate blocks the request and names the item type |
 | Offline, no Gemini Nano | Explanation unavailable; redaction and deadlines still work |
