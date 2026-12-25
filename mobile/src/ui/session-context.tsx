@@ -6,8 +6,8 @@
  *   session. The camera, photo picker and share sheet also move the app to
  *   the background on Android, so those run inside `whileExternal`, which
  *   suspends the rule until they return.
- * - The on-device name model is handed to the session whenever it becomes
- *   ready (or goes away).
+ * - The on-device name model and Gemini Nano are handed to the session
+ *   whenever they become ready (or go away).
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { AppState } from 'react-native';
@@ -15,6 +15,7 @@ import { CounsellorSession, type SessionSnapshot } from '../engine/session';
 import { sha256 } from '../platform/crypto';
 import { cloudExplainer } from '../platform/firebase';
 import { deviceRecognizer } from '../platform/ocr';
+import { useNano } from '../platform/nano';
 import { usePrivacyModel } from '../platform/privacy-model';
 
 interface SessionContextValue {
@@ -37,6 +38,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     session.setDetector(detector);
   }, [session, detector]);
+
+  const { model } = useNano();
+  useEffect(() => {
+    session.setDeviceModel(model);
+  }, [session, model]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {

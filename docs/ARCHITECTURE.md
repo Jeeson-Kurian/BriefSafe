@@ -26,6 +26,7 @@ The Expo app reuses `src/core` unchanged. Its `engine/` holds the session logic 
 | --- | --- | --- |
 | Text recognition | ML Kit, bundled Latin model | Apple Vision |
 | Name hints (optional) | OpenAI Privacy Filter via ExecuTorch | same |
+| Gemini Nano (optional): second name check, offline English explanation | ML Kit GenAI Prompt API on AICore (`modules/briefsafe-nano`) | not available; the app works without it |
 | Cloud explanation | Firebase AI Logic (`@react-native-firebase/ai`), App Check | same |
 | SHA-256 for the ledger | expo-crypto | same |
 

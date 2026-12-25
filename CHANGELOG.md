@@ -13,6 +13,13 @@
 - What a file hides is listed and left out of the letter text: hidden, white and 1-point text, comments, tracked deletions, notes, attachments, author and company metadata, embedded JavaScript (never run). Hidden instructions aimed at an AI cannot reach the model this way
 - The Word reader has no dependency (ZIP and XML parsing in `src/core`, browser DecompressionStream) and caps every part at 20 MB to stop ZIP bombs; pdf.js (legacy build, so older phones work) is loaded only when a PDF is opened
 
+### Gemini Nano on Android phones (counsellor app)
+- On phones with Android AICore, Gemini Nano runs through the ML Kit GenAI Prompt API (new local module `mobile/modules/briefsafe-nano`)
+- A second name check with the web app's prompt and rule: a hint counts only if it occurs literally in the letter
+- "Explain on this phone": a shorter English explanation of the redacted text, with nothing sent and therefore no consent step; invented placeholders are removed, and the answer is labelled "AI-generated on this phone"
+- Phones without AICore, iPhones and the emulator work exactly as before; covered by five new engine tests with a fake model
+- The mobile README no longer says the app lives on the `mobile` branch
+
 ### Languages and accessibility
 - 35 explanation languages, up from 12: Dari, Pashto, Kurmanji and Sorani Kurdish, Urdu, Bengali, Somali, Tigrinya, Chechen, Russian, Polish, Hungarian, Albanian, Bulgarian, Macedonian, Slovak, Czech, Slovenian, Italian, Greek, Portuguese, Vietnamese and Chinese
 - The model gets an unambiguous English language name; right-to-left scripts are laid out right to left on web and mobile; less common languages show a note to double-check dates and amounts
