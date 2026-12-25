@@ -8,11 +8,11 @@ import { createHash } from 'node:crypto';
 import { describe, it } from 'node:test';
 import { sha256Hex } from '../src/core/ledger.ts';
 import { SAMPLE_LETTERS } from '../src/samples/letters.ts';
-import type { EnginePorts, PiiDetector, PiiSpan } from '../mobile/src/engine/ports.ts';
+import type { DeviceModel, EnginePorts, PiiDetector, PiiSpan } from '../mobile/src/engine/ports.ts';
 import { normaliseLabel, privacyFilterToDetections } from '../mobile/src/engine/privacy-filter.ts';
 import { highlightSegments, keptSpans } from '../mobile/src/engine/highlight.ts';
 import { buildReceipt } from '../mobile/src/engine/receipt.ts';
-import { CounsellorSession, friendlyCloudError, sendBlocker } from '../mobile/src/engine/session.ts';
+import { CounsellorSession, deviceBlocker, friendlyCloudError, ON_DEVICE_LANGUAGE, sendBlocker } from '../mobile/src/engine/session.ts';
 
 const FINE = SAMPLE_LETTERS.find((l) => l.id === 'fine-at')!.text;
 const TODAY = new Date('2026-11-20T10:00:00Z');
@@ -149,6 +149,7 @@ describe('CounsellorSession', () => {
     const done = s.explanations.ar;
     assert.equal(done?.status, 'done');
     if (done?.status !== 'done') return;
+    assert.equal(done.route, 'cloud');
     assert.match(done.explanation.summary, /Ayşe Yılmaz/, 'rehydrated on the device');
     assert.match(done.explanation.actions[0]!.detail, /AT61 1904 3002 3457 3201/);
     assert.deepEqual(
@@ -349,5 +350,94 @@ describe('emulator smoke test', () => {
     const session = new CounsellorSession(fakePorts());
     await session.loadTypedText(sample.text);
     assert.equal(session.getSnapshot().redaction!.applied.length, expected);
+  });
+});
+
+/** A fake Gemini Nano: answers entity prompts and explain prompts with fixed JSON. */
+function nano(entities: { text: string; type: string }[], explanation: object = EXPLANATION): DeviceModel & { prompts: string[] } {
+  const prompts: string[] = [];
+  return {
+    label: 'Fake Gemini Nano (on-device)',
+    prompts,
+    generate: async (prompt: string) => {
+      prompts.push(prompt);
+      return prompt.startsWith('Find personal data') ? JSON.stringify({ entities }) : JSON.stringify(explanation);
+    },
+  };
+}
+
+describe('Gemini Nano on the phone', () => {
+  it('runs a second name check; hints count only if they are in the letter', async () => {
+    const ports = fakePorts();
+    const session = new CounsellorSession(ports);
+    const model = nano([{ text: 'Mirela Popescu', type: 'PERSON' }, { text: 'Hubert Invented', type: 'PERSON' }]);
+    session.setDeviceModel(model);
+    const letter = `${FINE}\nIhre Ansprechpartnerin ist Mirela Popescu.`;
+    await session.loadTypedText(letter);
+    const s = session.getSnapshot();
+    assert.equal(s.nameCheck, 'done');
+    assert.equal(s.onDeviceAi, true);
+    assert.ok(s.redaction?.redactedText.includes('Mirela Popescu') === false, 'the name found only by Gemini Nano is redacted');
+    assert.equal(s.redaction?.applied.some((d) => d.text === 'Hubert Invented'), false, 'an invented hint is ignored');
+    const entry = s.ledger.find((e) => e.step === 'Find names (AI)');
+    assert.equal(entry?.route, 'on-device');
+    assert.match(entry?.model ?? '', /Gemini Nano/);
+    assert.equal(ports.payloads.length, 0, 'nothing reached the cloud');
+  });
+
+  it('explains on the phone without consent and without sending anything', async () => {
+    const ports = fakePorts();
+    const session = new CounsellorSession(ports);
+    const model = nano([]);
+    session.setDeviceModel(model);
+    await session.loadTypedText(FINE);
+    assert.equal(deviceBlocker(session.getSnapshot()), null, 'no consent needed: nothing leaves the phone');
+    assert.match(sendBlocker(session.getSnapshot()) ?? '', /consent/, 'the cloud still needs consent');
+
+    await session.explainOnDevice();
+    const s = session.getSnapshot();
+    const state = s.explanations[ON_DEVICE_LANGUAGE];
+    assert.equal(state?.status, 'done');
+    if (state?.status !== 'done') return;
+    assert.equal(ports.payloads.length, 0);
+    assert.equal(s.charsSent, 0);
+    assert.match(state.note, /Nothing was sent/);
+    assert.equal(state.route, 'on-device');
+    const explainPrompt = model.prompts.find((p) => p.startsWith('Summarise'));
+    assert.ok(explainPrompt);
+    assert.equal(explainPrompt.includes('AT61'), false, 'Gemini Nano sees the redacted letter only');
+    assert.equal(state.explanation.summary.includes('[PERSON_1]'), false, 'placeholders are filled back in on the phone');
+    assert.equal(state.deadlines.find((d) => d.date === '2027-03-01')?.grounding, 'inferred');
+    assert.equal(s.ledger.at(-1)?.step, 'Explain (on this phone)');
+  });
+
+  it('neutralises placeholders Gemini Nano invents', async () => {
+    const session = new CounsellorSession(fakePorts());
+    session.setDeviceModel(nano([], { ...EXPLANATION, summary: 'Pay [IBAN_9] for [PERSON_1].' }));
+    await session.loadTypedText(FINE);
+    await session.explainOnDevice();
+    const state = session.getSnapshot().explanations[ON_DEVICE_LANGUAGE];
+    assert.equal(state?.status, 'done');
+    if (state?.status === 'done') assert.equal(state.explanation.summary.includes('[IBAN_9]'), false);
+  });
+
+  it('reports Gemini Nano failures without throwing', async () => {
+    const session = new CounsellorSession(fakePorts());
+    session.setDeviceModel({ label: 'Broken Nano', generate: async (p) => (p.startsWith('Find personal data') ? '{"entities": []}' : Promise.reject(new Error('quota exceeded'))) });
+    await session.loadTypedText(FINE);
+    await session.explainOnDevice();
+    const state = session.getSnapshot().explanations[ON_DEVICE_LANGUAGE];
+    assert.equal(state?.status, 'failed');
+    if (state?.status === 'failed') assert.match(state.message, /quota exceeded/);
+  });
+
+  it('is off without a model, and stays known after a wipe', async () => {
+    const session = new CounsellorSession(fakePorts());
+    assert.match(deviceBlocker(session.getSnapshot()) ?? '', /not available/);
+    session.setDeviceModel(nano([]));
+    session.wipe();
+    assert.equal(session.getSnapshot().onDeviceAi, true);
+    session.setDeviceModel(null);
+    assert.equal(session.getSnapshot().onDeviceAi, false);
   });
 });

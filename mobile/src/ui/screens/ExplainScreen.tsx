@@ -73,7 +73,7 @@ function Explanation({
       <Card title={e.documentType || 'Letter'}>
         <View style={styles.row}>
           <Badge {...URGENCY_BADGE[e.urgency]} />
-          <Badge label="AI-generated" tone="cloud" />
+          {state.route === 'on-device' ? <Badge label="AI-generated on this phone" tone="device" /> : <Badge label="AI-generated" tone="cloud" />}
           {e.sender ? <Text style={styles.meta}>{e.sender}</Text> : null}
         </View>
         <Text style={[styles.summary, dir]}>{e.summary}</Text>

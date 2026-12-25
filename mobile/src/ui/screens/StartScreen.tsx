@@ -4,6 +4,7 @@ import { ActivityIndicator, Alert, ScrollView, Share, StyleSheet, Text, TextInpu
 import { SAMPLE_LETTERS } from '../../../../src/samples/letters.ts';
 import { config } from '../../config';
 import { choosePhoto, deletePhoto, takePhoto, type PhotoResult } from '../../platform/photo';
+import { useNano } from '../../platform/nano';
 import { usePrivacyModel } from '../../platform/privacy-model';
 import { installationDebugToken } from '../../platform/settings';
 import { Button, Card, Muted, Notice } from '../components/basics';
@@ -102,6 +103,7 @@ export function StartScreen() {
       ) : null}
 
       <PrivacyModelCard />
+      <NanoCard />
       {config.appCheckMode === 'debug' ? <TestBuildCard /> : null}
     </ScrollView>
   );
@@ -138,6 +140,30 @@ function PrivacyModelCard() {
       {model.status === 'ready' || model.status === 'downloading' || model.status === 'loading' ? (
         <Button label="Turn off" variant="ghost" onPress={model.disable} />
       ) : null}
+    </Card>
+  );
+}
+
+/** Gemini Nano through Android AICore: shown only where the phone supports it. */
+function NanoCard() {
+  const nano = useNano();
+  if (nano.status === 'unsupported') return null;
+  return (
+    <Card title="Gemini Nano on this phone">
+      <Muted>
+        Google's small AI model can run on some newer Android phones. BriefSafe then uses it for a second name check and to
+        explain a letter in English without internet. Nothing is sent.
+      </Muted>
+      {nano.status === 'available' ? <Notice text="Ready: second name check and offline explanations in English." tone="ok" /> : null}
+      {nano.status === 'downloadable' ? <Button label="Download Gemini Nano" variant="secondary" onPress={nano.download} /> : null}
+      {nano.status === 'downloading' ? (
+        <View style={styles.row}>
+          <ActivityIndicator color={colors.brand} />
+          <Text style={styles.body}>Android is downloading Gemini Nano. This can take a while; use Wi-Fi.</Text>
+        </View>
+      ) : null}
+      {nano.status === 'unavailable' ? <Muted>Not available on this phone. Everything else works as usual.</Muted> : null}
+      {nano.error ? <Notice text={`Download failed: ${nano.error}`} tone="danger" /> : null}
     </Card>
   );
 }

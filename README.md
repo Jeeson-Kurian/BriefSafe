@@ -61,7 +61,7 @@ Pasting the letter into a chatbot works, but it uploads the most sensitive data 
 
 The small on-device model handles everything that needs the raw letter; the large cloud model does the reasoning and language work on text that no longer says who you are.
 
-**Why explicit `ONLY_*` modes and not `PREFER_ON_DEVICE`?** `PREFER_*` falls back silently. For BriefSafe that would mean the raw letter *could* reach the cloud whenever Gemini Nano is missing. Raw-text steps therefore fail closed with `ONLY_ON_DEVICE`, and the app routes explicitly, so the privacy receipt states the true source of every call.
+**Why explicit `ONLY_*` modes and not `PREFER_ON_DEVICE`?** `PREFER_*` falls back silently. For BriefSafe that would mean the raw letter *could* reach the cloud whenever Gemini Nano is missing. Raw-text steps therefore fail closed with `ONLY_ON_DEVICE`, and the app routes explicitly, so the privacy receipt states the true source of every call. BriefSafe does not rely on the SDK alone for this: Firebase AI Logic 12 sends even `ONLY_ON_DEVICE` requests to the cloud when the browser has no on-device API (fixed upstream in `@firebase/ai` 3.2.0). Every on-device call therefore checks Chrome's model first and stops if it is missing, and a test fails the build if a new on-device call skips that check.
 
 ```mermaid
 flowchart LR
@@ -213,16 +213,18 @@ docs/            Architecture, privacy, demo script, user study kit, asset promp
 public/          Icons, web manifest, service worker
 ```
 
-## Limitations
+## Limitations and safeguards
 
 - Redaction is a strong safeguard, not a guarantee: unusual layouts can hide a name from rules and model alike. That is why the review step shows both the letter and the exact payload before anything is sent.
 - Relative deadlines are counted from the letter date; the legal start is often the delivery date. BriefSafe shows the earliest plausible date and says so.
-- Gemini Nano runs in desktop Chrome with the model downloaded. Phones and other browsers keep the full privacy guarantee (rules, send gate, review) but without on-device AI hints or the offline explanation.
+- In the web app, Gemini Nano runs in desktop Chrome with the model downloaded; the counsellor app uses it on Android phones with AICore, which has not yet been tested on a real device. Everywhere else BriefSafe keeps the full privacy guarantee (rules, send gate, review) without on-device AI hints or the offline explanation, and on-device steps stop instead of falling back to the cloud.
 - Replies are procedural only. BriefSafe does not draft legal objections and is not legal advice.
 
 ## Roadmap
 
-- Counsellor app for Android and iOS: first version in [`mobile/`](mobile/README.md), built and smoke-tested on an Android emulator in CI; store release next
+- Store release of the counsellor app ([`mobile/`](mobile/README.md)), which is built and smoke-tested on an Android emulator in CI
+- Measure Gemini Nano on real Android phones with AICore
+- An independent privacy and security review, and a pilot with counselling services in Carinthia
 
 ## How this was built
 

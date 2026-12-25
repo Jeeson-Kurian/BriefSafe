@@ -10,7 +10,7 @@ import { isLessCommonLanguage, OUTPUT_LANGUAGES } from '../../../../src/core/exp
 import { letterSafety } from '../../../../src/core/safety.ts';
 import { VERIFY_ADVICE } from '../../../../src/core/scam.ts';
 import { highlightSegments, keptSpans } from '../../engine/highlight';
-import { sendBlocker } from '../../engine/session';
+import { deviceBlocker, ON_DEVICE_LANGUAGE, sendBlocker } from '../../engine/session';
 import { Badge, Button, Card, Checkbox, Chip, Muted, Notice } from '../components/basics';
 import { daysLabel, formatDate, KIND_LABEL, SOURCE_LABEL, URGENCY_BADGE } from '../labels';
 import { useSession } from '../session-context';
@@ -41,6 +41,12 @@ export function ReviewScreen(props: { language: string; onLanguage: (code: strin
 
   function explain() {
     void session.explain(props.language);
+    props.onExplained();
+  }
+
+  function explainOnPhone() {
+    void session.explainOnDevice();
+    props.onLanguage(ON_DEVICE_LANGUAGE);
     props.onExplained();
   }
 
@@ -178,6 +184,12 @@ export function ReviewScreen(props: { language: string; onLanguage: (code: strin
         ) : null}
         <Button label="Explain the letter" onPress={explain} disabled={blocker !== null} />
         {blocker ? <Muted>{blocker}</Muted> : null}
+        {snapshot.onDeviceAi ? (
+          <>
+            <Button label="Explain on this phone (English, offline)" variant="secondary" onPress={explainOnPhone} disabled={deviceBlocker(snapshot) !== null} />
+            <Muted>Gemini Nano on this phone writes a shorter explanation in English. Nothing is sent, so no consent is needed.</Muted>
+          </>
+        ) : null}
       </Card>
     </ScrollView>
   );

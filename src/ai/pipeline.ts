@@ -29,6 +29,7 @@ import { redact, rehydrate, residualHighRisk, type RedactOptions } from '../core
 import { buildReplyPrompt, normaliseReply, type ReplyDraft, type ReplyKind } from '../core/reply.ts';
 import { buildGistPrompt, cleanGist } from '../core/triage.ts';
 import type { Detection, LetterExplanation, RedactionResult } from '../core/types.ts';
+import { assertDeviceModelReady } from './device-model.ts';
 import { assertCloudReady, getModels } from './firebase.ts';
 import { recogniseText, type OcrEngine } from './ocr.ts';
 
@@ -54,6 +55,8 @@ export async function readLetter(file: Blob, engine: OcrEngine, ledger: PrivacyL
 
 /** Asks Gemini Nano for names/addresses the rules may have missed. */
 export async function detectWithDeviceModel(text: string, ledger: PrivacyLedger): Promise<Detection[]> {
+  // Raw text: fail closed unless Gemini Nano is present and ready.
+  await assertDeviceModelReady();
   const { onDeviceEntities } = getModels();
   const detections: Detection[] = [];
   const chunks = chunkText(text);
@@ -138,6 +141,7 @@ export async function explainLetter(
 
   let result;
   try {
+    await assertDeviceModelReady();
     result = await models.onDevice.generateContent(buildOnDeviceExplainPrompt(redaction.redactedText));
   } catch (error) {
     // Cloud was refused and the device model is not there either: say so plainly.
@@ -159,6 +163,8 @@ export async function explainLetter(
 
 /** One-sentence gist from Gemini Nano. Raw text stays on the device. */
 export async function quickGist(text: string, ledger: PrivacyLedger): Promise<string> {
+  // Raw text: fail closed unless Gemini Nano is present and ready.
+  await assertDeviceModelReady();
   const { onDevice } = getModels();
   const result = await onDevice.generateContent(buildGistPrompt(text));
   await ledger.record({ step: 'Quick look (AI)', route: 'on-device', model: 'Gemini Nano (ONLY_ON_DEVICE)' });
