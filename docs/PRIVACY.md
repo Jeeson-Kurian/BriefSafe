@@ -17,6 +17,7 @@
 | Tesseract language data | Downloaded once (no letter data sent) | jsDelivr CDN |
 | App Check token | Yes, standard Firebase traffic | Firebase |
 | Scam warning signs, country guess, help suggestions | Never: computed from the letter on the device | — |
+| Letter text in the counsellor app's Gemini Nano steps (Android) | Never: Gemini Nano runs in Android AICore on the phone and sees only the redacted text | — |
 | A help link you click | Your browser opens that website; nothing from the letter is in the link | The service you chose |
 
 Nothing is written to disk or to a server by BriefSafe. The only stored values are the preferred output language and text size (`localStorage`). The service worker caches the app's own files and the OCR engine for offline use; it never sees or stores letter content.
@@ -51,6 +52,8 @@ Nothing is written to disk or to a server by BriefSafe. The only stored values a
 | Model alters or invents a placeholder | Variants repaired; unknown tokens trigger one retry, then are replaced by `[…]` |
 | No on-device voice for the language | Read-aloud disabled for that language; cloud voices are never used |
 | IBAN from a country outside DACH (e.g. LT, MT, TR) | Detected and redacted like any IBAN: all countries in the SWIFT IBAN registry are known, each checked with mod-97 |
+| Counsellor app on a phone without AICore (or an iPhone) | No Gemini Nano card or "not available"; rules, the optional Privacy Filter model, the review and the cloud explanation work as before |
+| Gemini Nano invents a name or a placeholder | A name hint is used only if it occurs literally in the letter; invented placeholders are removed from the answer |
 | Scam rules fire on a genuine letter | Shown as "warning signs, not a verdict" with advice to check through official contact details; the rules are tested against 400 generated genuine letters with zero warnings |
 
 ## Verifying the claims yourself
