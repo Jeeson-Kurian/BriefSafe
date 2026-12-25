@@ -12,6 +12,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { warmUpFirebase } from '../platform/firebase';
+import { NanoProvider } from '../platform/nano';
 import { PrivacyModelProvider } from '../platform/privacy-model';
 import { ExplainScreen } from './screens/ExplainScreen';
 import { ReceiptScreen } from './screens/ReceiptScreen';
@@ -37,10 +38,12 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <PrivacyModelProvider>
-        <SessionProvider>
-          <StatusBar style="light" />
-          <Shell />
-        </SessionProvider>
+        <NanoProvider>
+          <SessionProvider>
+            <StatusBar style="light" />
+            <Shell />
+          </SessionProvider>
+        </NanoProvider>
       </PrivacyModelProvider>
     </SafeAreaProvider>
   );

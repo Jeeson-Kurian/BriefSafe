@@ -219,3 +219,39 @@ body[aria-busy] { cursor: progress; }
 .reply-output:not(:empty) { margin-top: 0.8rem; }
 #h-result:focus { outline: none; }
 @media (prefers-reduced-motion: reduce) { .ph { animation: none; } }
+
+/* Larger text: every size above is in rem, so this scales the whole app. */
+html[data-text-size='large'] { font-size: 118.75%; }
+
+/* AI-generated label (EU AI Act Art. 50 transparency). */
+.ai-notice { font-size: 0.88rem; color: var(--muted); margin: 0.6rem 0; }
+.badge.ai { display: inline-block; font-size: 0.72rem; font-weight: 700; color: var(--cloud); background: var(--accent); border: 1px solid var(--cloud); border-radius: 999px; padding: 0.1rem 0.55rem; margin-right: 0.3rem; }
+
+/* Scam warning signs, found on the device. */
+.scam { margin: 0.8rem 0; padding: 0.75rem 1rem; border-radius: 10px; border-left: 5px solid var(--warn); background: var(--accent); }
+.scam-warning { border-left-color: var(--error); background: #fde7e5; }
+.scam ul { margin: 0.4rem 0; }
+.scam li + li { margin-top: 0.5rem; }
+.scam p { margin: 0.2rem 0; }
+@media (prefers-color-scheme: dark) {
+  .scam-warning { background: #3a1d1b; }
+}
+
+/* Free help services. */
+.help-list { list-style: none; margin: 0.4rem 0; padding: 0; display: grid; gap: 0.6rem; }
+.help-list li { padding: 0.5rem 0.7rem; border: 1px solid var(--border); border-radius: 10px; }
+.help-list a { font-weight: 600; color: var(--brand-2); }
+.help-list .pill { margin-left: 0.4rem; }
+.help-list p { margin: 0.15rem 0; }
+
+/* PDF and Word files: a second picker without the camera, and what the file hides. */
+.file-button { position: relative; display: inline-flex; align-items: center; gap: 0.4rem; margin: 0.6rem 0; padding: 0.55rem 1rem; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; font-weight: 600; }
+.file-button input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.file-button:focus-within { outline: 3px solid var(--brand-2); outline-offset: 2px; }
+.doc-report { margin: 0.4rem 0 0.8rem; padding: 0.75rem 1rem; border-radius: 10px; background: var(--accent); }
+.doc-report p { margin: 0.25rem 0; }
+.doc-hidden { border-left: 5px solid var(--warn); padding-left: 0.75rem; margin: 0.5rem 0; }
+.doc-hidden li { word-break: break-word; }
+.doc-report dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.2rem 0.8rem; margin: 0.4rem 0; font-size: 0.85rem; }
+.doc-report dt { color: var(--muted); }
+.doc-report dd { margin: 0; word-break: break-word; }

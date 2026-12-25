@@ -15,7 +15,7 @@ import {
   buildOnDeviceExplainPrompt,
   chunkText,
   entitiesToDetections,
-  languageLabel,
+  languagePromptName,
   normaliseExplanation,
   rehydrateExplanation,
 } from '../core/explanation.ts';
@@ -185,7 +185,7 @@ export async function draftReply(
   if (residual.length > 0) throw new SendGateError(residual);
 
   const models = getModels();
-  const payload = buildReplyPrompt(redactedLetter, kind, redactedNote, languageLabel(languageCode));
+  const payload = buildReplyPrompt(redactedLetter, kind, redactedNote, languagePromptName(languageCode));
   const { value, note: integrityNote } = await cloudJson('Draft reply', payload, models.cloudReply, models.cloudModelName, combined.mapping, normaliseReply, ledger);
   await ledger.record({ step: 'Rehydrate reply', route: 'local', note: integrityNote });
   return {

@@ -6,9 +6,11 @@ import { useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { daysUntil } from '../../../../src/core/deadlines.ts';
 import { HIGH_RISK_KINDS } from '../../../../src/core/detectors.ts';
-import { OUTPUT_LANGUAGES } from '../../../../src/core/explanation.ts';
+import { isLessCommonLanguage, OUTPUT_LANGUAGES } from '../../../../src/core/explanation.ts';
+import { letterSafety } from '../../../../src/core/safety.ts';
+import { VERIFY_ADVICE } from '../../../../src/core/scam.ts';
 import { highlightSegments, keptSpans } from '../../engine/highlight';
-import { sendBlocker } from '../../engine/session';
+import { deviceBlocker, ON_DEVICE_LANGUAGE, sendBlocker } from '../../engine/session';
 import { Badge, Button, Card, Checkbox, Chip, Muted, Notice } from '../components/basics';
 import { daysLabel, formatDate, KIND_LABEL, SOURCE_LABEL, URGENCY_BADGE } from '../labels';
 import { useSession } from '../session-context';
@@ -18,11 +20,19 @@ export function ReviewScreen(props: { language: string; onLanguage: (code: strin
   const { session, snapshot } = useSession();
   const [term, setTerm] = useState('');
   const [showPayload, setShowPayload] = useState(false);
+  const [allLanguages, setAllLanguages] = useState(false);
   const { text, redaction, triage } = snapshot;
   const applied = useMemo(() => redaction?.applied ?? [], [redaction]);
   const segments = useMemo(() => highlightSegments(text, applied), [text, applied]);
   const kept = useMemo(() => keptSpans(text, snapshot.keep), [text, snapshot.keep]);
   const blocker = sendBlocker(snapshot);
+  const signals = useMemo(() => letterSafety(text).signals, [text]);
+  const warnings = signals.filter((s) => s.severity === 'warning');
+  // The first twelve languages fit on one screen; the rest open on request,
+  // and the chosen language always stays visible.
+  const FIRST = 12;
+  const chosenIndex = OUTPUT_LANGUAGES.findIndex((l) => l.code === props.language);
+  const languages = allLanguages || chosenIndex >= FIRST ? OUTPUT_LANGUAGES : OUTPUT_LANGUAGES.slice(0, FIRST);
 
   function addTerm() {
     session.addCustomTerm(term);
@@ -31,6 +41,12 @@ export function ReviewScreen(props: { language: string; onLanguage: (code: strin
 
   function explain() {
     void session.explain(props.language);
+    props.onExplained();
+  }
+
+  function explainOnPhone() {
+    void session.explainOnDevice();
+    props.onLanguage(ON_DEVICE_LANGUAGE);
     props.onExplained();
   }
 
@@ -47,6 +63,19 @@ export function ReviewScreen(props: { language: string; onLanguage: (code: strin
             ) : null}
           </View>
           <Muted>A first look from rules on this phone. The explanation below checks it in detail.</Muted>
+        </Card>
+      ) : null}
+
+      {signals.length > 0 ? (
+        <Card title={warnings.length > 0 ? `Warning signs of a scam (${warnings.length})` : 'Before paying'}>
+          {signals.map((s) => (
+            <View key={s.id} style={styles.signal}>
+              <Text style={[styles.signalTitle, s.severity === 'warning' && styles.signalWarning]}>{s.title}</Text>
+              <Text style={styles.body}>{s.detail}</Text>
+              <Muted>In the letter: {s.evidence}</Muted>
+            </View>
+          ))}
+          {warnings.length > 0 ? <Muted>{VERIFY_ADVICE}</Muted> : null}
         </Card>
       ) : null}
 
@@ -135,10 +164,16 @@ export function ReviewScreen(props: { language: string; onLanguage: (code: strin
       <Card title="Explain">
         <Text style={styles.subTitle}>Client's language</Text>
         <View style={styles.chips}>
-          {OUTPUT_LANGUAGES.map((l) => (
+          {languages.map((l) => (
             <Chip key={l.code} label={l.label} selected={props.language === l.code} onPress={() => props.onLanguage(l.code)} />
           ))}
+          {languages.length < OUTPUT_LANGUAGES.length ? (
+            <Chip label={`More languages (${OUTPUT_LANGUAGES.length - languages.length})`} onPress={() => setAllLanguages(true)} />
+          ) : null}
         </View>
+        {isLessCommonLanguage(props.language) ? (
+          <Muted>AI translations in this language can be less reliable. Check dates and amounts with the original letter.</Muted>
+        ) : null}
         <Checkbox
           checked={snapshot.consent}
           onChange={(c) => session.setConsent(c)}
@@ -149,6 +184,12 @@ export function ReviewScreen(props: { language: string; onLanguage: (code: strin
         ) : null}
         <Button label="Explain the letter" onPress={explain} disabled={blocker !== null} />
         {blocker ? <Muted>{blocker}</Muted> : null}
+        {snapshot.onDeviceAi ? (
+          <>
+            <Button label="Explain on this phone (English, offline)" variant="secondary" onPress={explainOnPhone} disabled={deviceBlocker(snapshot) !== null} />
+            <Muted>Gemini Nano on this phone writes a shorter explanation in English. Nothing is sent, so no consent is needed.</Muted>
+          </>
+        ) : null}
       </Card>
     </ScrollView>
   );
@@ -210,6 +251,9 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  signal: { gap: space.xs, paddingVertical: space.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  signalTitle: { fontSize: font.body, fontWeight: '700', color: colors.text },
+  signalWarning: { color: colors.danger },
   letter: { fontSize: font.body, lineHeight: 22, color: colors.text },
   marked: { backgroundColor: colors.redaction, color: colors.text },
   payload: {

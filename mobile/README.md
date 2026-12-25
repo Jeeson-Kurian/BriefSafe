@@ -6,8 +6,8 @@ counsellor photographs the letter, checks what was removed, and the client gets
 the explanation in their own language. The client's personal data stays on the
 counsellor's phone.
 
-This app lives on the `mobile` branch. `main` is the web app as submitted to
-the #BuildHybridAI hackathon.
+The app is part of `main` (merged on 30 November 2026) and shares `src/core`
+with the web app.
 
 ## What runs where
 
@@ -16,8 +16,10 @@ the #BuildHybridAI hackathon.
 | Read the photo | Phone | Google ML Kit on Android, Apple Vision on iOS (both offline) |
 | Find personal data | Phone | BriefSafe's rule engine (`src/core`, shared with the web app) |
 | Find names in running text | Phone, optional | OpenAI Privacy Filter via ExecuTorch (about 1 GB, downloaded once after opt-in) |
+| Second name check | Phone, where supported | Gemini Nano through Android AICore (ML Kit GenAI Prompt API); a hint counts only if it occurs literally in the letter |
 | Review | Phone | The counsellor keeps or adds items; bank, ID and contact data can never be kept |
 | Explain | Cloud | Gemini through Firebase AI Logic, **redacted text only**, after the client's consent |
+| Explain offline | Phone, where supported | Gemini Nano writes a shorter English explanation of the redacted text; nothing is sent, so no consent step |
 | Put names back | Phone | Placeholders such as `[PERSON_1]` are replaced locally |
 | Privacy receipt | Phone | Every step, with a SHA-256 fingerprint of exactly what was sent |
 
@@ -57,11 +59,13 @@ mobile/
     platform/              React Native implementations of the ports
       ocr.ts               text recognition (native side: modules/briefsafe-ocr)
       privacy-model.tsx    ExecuTorch Privacy Filter, opt-in download
+      nano.tsx             Gemini Nano through AICore: status, download, generate
       firebase.ts          Firebase AI Logic + App Check
       crypto.ts            SHA-256 via expo-crypto
       photo.ts, settings.ts
     ui/                    screens and small components
   modules/briefsafe-ocr/   local Expo module: ML Kit (Android), Vision (iOS)
+  modules/briefsafe-nano/  local Expo module: ML Kit GenAI Prompt API (Android only)
 ../src/core/               shared with the web app: rules, redaction, deadlines, prompts
 ```
 
@@ -71,7 +75,8 @@ The engine never imports React Native, so its behaviour is covered by the same
 
 ## How it is checked
 
-Every push to `mobile` runs `.github/workflows/mobile.yml`:
+Every push to `main` and every pull request that touches the app, the shared
+core or the tests runs `.github/workflows/mobile.yml`:
 
 1. `npm test` in the repository root covers the shared core and the mobile
    engine (fake phone, fake cloud).
@@ -83,8 +88,43 @@ Every push to `mobile` runs `.github/workflows/mobile.yml`:
    the privacy tab, the session wipe when the app is left, End session, and a
    logcat check for crashes and JavaScript errors.
 
-The camera, the on-device name model and the cloud call are not part of the
-emulator test; they need a real phone and a real Firebase app.
+The camera, the on-device name model, Gemini Nano and the cloud call are not
+part of the emulator test; they need a real phone and a real Firebase app. The
+emulator has no AICore, so the test also shows that the app starts and works
+normally without Gemini Nano.
+
+## Gemini Nano on Android phones
+
+On phones with Android AICore, the app uses Gemini Nano through Google's
+[ML Kit GenAI Prompt API](https://developers.google.com/ml-kit/genai/prompt/android/get-started)
+(`com.google.mlkit:genai-prompt:1.0.0`, local module `modules/briefsafe-nano`):
+
+- **Second name check.** The same prompt and the same rule as the web app: a
+  hint is used only if it occurs literally in the letter, so an invented name
+  can never change the text. It runs together with the optional Privacy Filter
+  model; sending stays locked until both have finished.
+- **Explain on this phone.** A shorter explanation in English, written from the
+  redacted text. Nothing leaves the phone, so the client's consent is not
+  needed; the placeholder contract still applies and invented placeholders are
+  removed. The answer is labelled "AI-generated on this phone".
+
+Which phones: AICore runs on a list of newer phones (for example the Pixel 9
+series and several Honor, Motorola, POCO and realme models); Google keeps the
+current list on the [ML Kit GenAI overview](https://developers.google.com/ml-kit/genai).
+Phones with an unlocked bootloader are not supported. Everywhere else,
+including iPhones and the CI emulator, the card stays hidden or says "not
+available" and everything else works as before.
+
+Why English only, and why the cloud stays the main route: Google lists English
+and Korean as the validated languages for the Prompt API, and input plus output
+must fit a context window of about 4,000 tokens. BriefSafe therefore uses
+Gemini Nano for name hints (checked against the letter) and a short English
+explanation, and keeps the 35-language explanation in the cloud, where it is
+sent only after redaction and consent.
+
+Status: built, type-checked and covered by the engine tests with a fake model
+(`tests/mobile-engine.test.ts`); the APK builds and passes the emulator smoke
+test. It has not yet been run on a phone with AICore.
 
 ## Get a test APK on an Android phone (Windows, no Android Studio)
 
@@ -101,8 +141,8 @@ GitHub Actions builds the app; nothing needs to be installed on the laptop.
    the Android app → Play Integrity. It asks for the SHA-256 fingerprint of the
    signing certificate; the "Android test APK" job prints it in the step
    "Signing certificate".
-4. **Build:** push to `mobile`, or Actions → Mobile → Run workflow. The
-   Android job takes about 30–40 minutes.
+4. **Build:** Actions → Mobile → Run workflow (it also runs on every push to
+   `main`). The Android job takes about 30–40 minutes.
 5. **Install:** open the finished run, download the artifact
    `briefsafe-counsellor-android-test`, unzip it, copy the `.apk` to the phone
    and open it (allow "Install unknown apps" for your file manager when asked).

@@ -8,6 +8,7 @@
  *   2. detect     rules + optional on-device PII model  on-device
  *   3. review     counsellor adds terms / keeps spans   on-device
  *   4. explain    redacted text -> cloud explanation    cloud, behind the send gate
+ *                 or a short English one from Gemini Nano  on-device, nothing sent
  *   5. rehydrate  placeholders -> real values           on-device
  *
  * The UI reads immutable snapshots (useSyncExternalStore) and calls the
@@ -16,12 +17,22 @@
 import { callCloudWithContract } from '../../../src/core/cloud-contract.ts';
 import { deadlineGrounding, extractDeadlines, type DeadlineGrounding } from '../../../src/core/deadlines.ts';
 import { HIGH_RISK_KINDS } from '../../../src/core/detectors.ts';
-import { buildCloudPrompt, chunkText, normaliseExplanation, rehydrateExplanation } from '../../../src/core/explanation.ts';
+import {
+  buildCloudPrompt,
+  buildEntityPrompt,
+  buildOnDeviceExplainPrompt,
+  chunkText,
+  entitiesToDetections,
+  normaliseExplanation,
+  rehydrateExplanation,
+} from '../../../src/core/explanation.ts';
+import { enforceIntegrity, mapStrings, neutraliseUnknown } from '../../../src/core/integrity.ts';
+import { extractJson } from '../../../src/core/json.ts';
 import { PrivacyLedger } from '../../../src/core/ledger.ts';
 import { redact, residualHighRisk, spanKey } from '../../../src/core/redactor.ts';
 import { triageLetter, type Triage } from '../../../src/core/triage.ts';
 import type { DeadlineCandidate, Detection, LedgerEntry, LetterExplanation, RedactionResult } from '../../../src/core/types.ts';
-import type { EnginePorts, PiiDetector } from './ports.ts';
+import type { DeviceModel, EnginePorts, PiiDetector } from './ports.ts';
 import { privacyFilterToDetections } from './privacy-filter.ts';
 
 export type LetterSource = 'photo' | 'typed';
@@ -36,7 +47,14 @@ export interface GroundedDeadline {
 
 export type ExplanationState =
   | { readonly status: 'loading' }
-  | { readonly status: 'done'; readonly explanation: LetterExplanation; readonly deadlines: readonly GroundedDeadline[]; readonly note: string }
+  | {
+      readonly status: 'done';
+      readonly explanation: LetterExplanation;
+      readonly deadlines: readonly GroundedDeadline[];
+      readonly note: string;
+      /** Where the explanation was written: by the cloud model, or by Gemini Nano on this phone. */
+      readonly route: 'cloud' | 'on-device';
+    }
   | { readonly status: 'failed'; readonly message: string };
 
 export interface SessionSnapshot {
@@ -61,6 +79,20 @@ export interface SessionSnapshot {
   readonly ledger: readonly LedgerEntry[];
   readonly charsSent: number;
   readonly error: string | null;
+  /** Gemini Nano is ready on this phone (second name check, offline explanation). */
+  readonly onDeviceAi: boolean;
+}
+
+/** The explanation key used for Gemini Nano's answer, which is always in English. */
+export const ON_DEVICE_LANGUAGE = 'en';
+
+/** Why an explanation on the phone is not possible right now, or null when it is. Nothing is sent, so no consent is needed. */
+export function deviceBlocker(s: SessionSnapshot): string | null {
+  if (!s.onDeviceAi) return 'Gemini Nano is not available on this phone.';
+  if (s.phase !== 'ready' || !s.redaction) return 'Load a letter first.';
+  if (s.nameCheck === 'running' || s.nameCheck === 'idle') return 'Waiting for the on-device name check to finish…';
+  if (s.residual.length > 0) return `Blocked: ${s.residual.length} high-risk item(s) are still visible. Add them above.`;
+  return null;
 }
 
 /** Why sending is not possible right now, or null when it is. */
@@ -92,6 +124,7 @@ function initialSnapshot(ledger: readonly LedgerEntry[] = []): SessionSnapshot {
     ledger,
     charsSent: 0,
     error: null,
+    onDeviceAi: false,
   };
 }
 
@@ -106,6 +139,7 @@ export class CounsellorSession {
   #state: SessionSnapshot;
   #modelDetections: readonly Detection[] = [];
   #detector: PiiDetector | null = null;
+  #deviceModel: DeviceModel | null = null;
   /** Incremented per letter and on wipe; late results for an old letter are dropped. */
   #generation = 0;
 
@@ -209,6 +243,18 @@ export class CounsellorSession {
     }
   }
 
+  /**
+   * Sets (or removes) Gemini Nano. Like the PII model, it joins the name check
+   * of an open letter whose check was skipped.
+   */
+  setDeviceModel(model: DeviceModel | null): void {
+    this.#deviceModel = model;
+    this.#set({ onDeviceAi: model !== null });
+    if (model && this.#state.phase === 'ready' && this.#state.nameCheck === 'skipped') {
+      void this.retryNameCheck();
+    }
+  }
+
   /** Runs the on-device name check again, e.g. after a failure. */
   async retryNameCheck(): Promise<void> {
     if (this.#state.phase !== 'ready' || this.#state.nameCheck === 'running') return;
@@ -217,7 +263,7 @@ export class CounsellorSession {
   }
 
   #nameCheckStart(): Pick<SessionSnapshot, 'nameCheck' | 'nameCheckNote'> {
-    return this.#detector
+    return this.#detector || this.#deviceModel
       ? { nameCheck: 'running', nameCheckNote: 'Checking for names with the on-device model…' }
       : { nameCheck: 'skipped', nameCheckNote: 'On-device name model not loaded: rules and your review only.' };
   }
@@ -229,22 +275,40 @@ export class CounsellorSession {
    */
   async #runNameCheck(generation: number): Promise<void> {
     const detector = this.#detector;
+    const deviceModel = this.#deviceModel;
     const { text } = this.#state;
     if (generation !== this.#generation || !text) return;
-    if (!detector) {
-      // The model was unloaded between scheduling and running the check.
+    if (!detector && !deviceModel) {
+      // The models were unloaded between scheduling and running the check.
       this.#set(this.#nameCheckStart());
       return;
     }
     const chunks = chunkText(text);
     const found: Detection[] = [];
+    let nanoHints = 0;
     try {
-      for (const chunk of chunks) {
-        const spans = await detector.detect(chunk);
-        if (generation !== this.#generation) return;
-        // Spans are matched against the whole letter, so a name found in one
-        // chunk is redacted wherever it appears.
-        found.push(...privacyFilterToDetections(text, spans));
+      if (detector) {
+        for (const chunk of chunks) {
+          const spans = await detector.detect(chunk);
+          if (generation !== this.#generation) return;
+          // Spans are matched against the whole letter, so a name found in one
+          // chunk is redacted wherever it appears.
+          found.push(...privacyFilterToDetections(text, spans));
+        }
+      }
+      if (deviceModel) {
+        for (const chunk of chunks) {
+          const answer = await deviceModel.generate(buildEntityPrompt(chunk));
+          if (generation !== this.#generation) return;
+          try {
+            // Same rule as on the web: a hint only counts if it literally occurs in the letter.
+            const hints = entitiesToDetections(text, extractJson(answer));
+            nanoHints += hints.length;
+            found.push(...hints);
+          } catch {
+            // A malformed answer for one chunk must not block the check; rules still apply.
+          }
+        }
       }
     } catch (error) {
       if (generation !== this.#generation) return;
@@ -262,8 +326,8 @@ export class CounsellorSession {
     await this.#ledger.record({
       step: 'Find names (AI)',
       route: 'on-device',
-      model: detector.label,
-      note: `${chunks.length} chunk(s), ${found.length} hint(s) verified against the text, ${added} new.`,
+      model: [detector?.label, deviceModel?.label].filter(Boolean).join(' + '),
+      note: `${chunks.length} chunk(s), ${found.length} hint(s) verified against the text${deviceModel ? ` (${nanoHints} from Gemini Nano)` : ''}, ${added} new.`,
     });
   }
 
@@ -364,10 +428,54 @@ export class CounsellorSession {
       await this.#ledger.record({ step: 'Rehydrate', route: 'local', note });
       const explanation = rehydrateExplanation(value, redaction.mapping);
       const grounded = explanation.deadlines.map((d) => ({ ...d, grounding: deadlineGrounding(d.date, text, deadlines) }));
-      this.#setExplanation(languageCode, { status: 'done', explanation, deadlines: grounded, note });
+      this.#setExplanation(languageCode, { status: 'done', explanation, deadlines: grounded, note, route: 'cloud' });
     } catch (error) {
       if (generation !== this.#generation) return;
       this.#setExplanation(languageCode, { status: 'failed', message: friendlyCloudError(error) });
+    }
+  }
+
+  /**
+   * A short English explanation from Gemini Nano on the phone: works offline,
+   * and nothing is sent anywhere, so the client's consent is not needed. The
+   * model still sees only the redacted text, as on the web.
+   */
+  async explainOnDevice(): Promise<void> {
+    const key = ON_DEVICE_LANGUAGE;
+    const blocked = deviceBlocker(this.#state);
+    if (this.#state.explanations[key]?.status === 'loading') return;
+    const model = this.#deviceModel;
+    if (blocked || !model) {
+      this.#setExplanation(key, { status: 'failed', message: blocked ?? 'Gemini Nano is not available on this phone.' });
+      return;
+    }
+    const generation = this.#generation;
+    const redaction = this.#state.redaction as RedactionResult;
+    const { text, deadlines } = this.#state;
+    this.#setExplanation(key, { status: 'loading' });
+    try {
+      const answer = await model.generate(buildOnDeviceExplainPrompt(redaction.redactedText));
+      if (generation !== this.#generation || this.#state.redaction?.redactedText !== redaction.redactedText) return;
+      await this.#ledger.record({
+        step: 'Explain (on this phone)',
+        route: 'on-device',
+        model: model.label,
+        note: 'Short English explanation generated on this phone. Nothing was sent.',
+      });
+      // The placeholder contract applies here too: invented placeholders are neutralised.
+      const checked = enforceIntegrity(normaliseExplanation(extractJson(answer)), redaction.mapping);
+      const explanation = rehydrateExplanation(mapStrings(checked.value, (s) => neutraliseUnknown(s, checked.unknown)), redaction.mapping);
+      const grounded = explanation.deadlines.map((d) => ({ ...d, grounding: deadlineGrounding(d.date, text, deadlines) }));
+      this.#setExplanation(key, {
+        status: 'done',
+        explanation,
+        deadlines: grounded,
+        note: 'Explained on this phone by Gemini Nano, in English. Nothing was sent.',
+        route: 'on-device',
+      });
+    } catch (error) {
+      if (generation !== this.#generation) return;
+      this.#setExplanation(key, { status: 'failed', message: `Gemini Nano could not explain the letter: ${message(error)}` });
     }
   }
 
@@ -388,7 +496,7 @@ export class CounsellorSession {
     this.#generation++;
     this.#modelDetections = [];
     this.#ledger.clear();
-    this.#state = initialSnapshot();
+    this.#state = { ...initialSnapshot(), onDeviceAi: this.#deviceModel !== null };
     for (const listener of this.#listeners) listener();
   }
 
