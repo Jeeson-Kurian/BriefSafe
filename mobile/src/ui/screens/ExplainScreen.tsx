@@ -1,7 +1,9 @@
 /** The explanation, rehydrated on the phone, with every date's origin marked. */
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { daysUntil } from '../../../../src/core/deadlines.ts';
-import { languageLabel, OUTPUT_LANGUAGES } from '../../../../src/core/explanation.ts';
+import { isRtlLanguage, languageLabel, OUTPUT_LANGUAGES } from '../../../../src/core/explanation.ts';
+import type { HelpService } from '../../../../src/core/help.ts';
+import { letterSafety } from '../../../../src/core/safety.ts';
 import { sendBlocker, type ExplanationState } from '../../engine/session';
 import { Badge, Button, Card, Chip, Muted, Notice } from '../components/basics';
 import { daysLabel, formatDate, GROUNDING_BADGE, URGENCY_BADGE } from '../labels';
@@ -49,21 +51,32 @@ export function ExplainScreen(props: { language: string; onLanguage: (code: stri
         </Card>
       ) : null}
 
-      {state?.status === 'done' ? <Explanation state={state} /> : null}
+      {state?.status === 'done' ? <Explanation state={state} rtl={isRtlLanguage(props.language)} services={letterSafety(snapshot.text).services} /> : null}
     </ScrollView>
   );
 }
 
-function Explanation({ state }: { state: Extract<ExplanationState, { status: 'done' }> }) {
+function Explanation({
+  state,
+  rtl,
+  services,
+}: {
+  state: Extract<ExplanationState, { status: 'done' }>;
+  rtl: boolean;
+  services: readonly HelpService[];
+}) {
   const e = state.explanation;
+  // Right-to-left languages (Arabic, Farsi, Dari, Pashto, Urdu, Sorani) read from the right.
+  const dir = rtl ? styles.rtl : null;
   return (
     <>
       <Card title={e.documentType || 'Letter'}>
         <View style={styles.row}>
           <Badge {...URGENCY_BADGE[e.urgency]} />
+          <Badge label="AI-generated" tone="cloud" />
           {e.sender ? <Text style={styles.meta}>{e.sender}</Text> : null}
         </View>
-        <Text style={styles.summary}>{e.summary}</Text>
+        <Text style={[styles.summary, dir]}>{e.summary}</Text>
       </Card>
 
       {state.deadlines.length > 0 ? (
@@ -74,7 +87,7 @@ function Explanation({ state }: { state: Extract<ExplanationState, { status: 'do
                 {formatDate(d.date)} · {daysLabel(daysUntil(d.date))}
               </Text>
               <Badge {...GROUNDING_BADGE[d.grounding]} />
-              <Text style={styles.body}>{d.description}</Text>
+              <Text style={[styles.body, dir]}>{d.description}</Text>
               {d.consequence ? <Muted>If missed: {d.consequence}</Muted> : null}
             </View>
           ))}
@@ -85,10 +98,10 @@ function Explanation({ state }: { state: Extract<ExplanationState, { status: 'do
         <Card title="What to do">
           {e.actions.map((a, i) => (
             <View key={i} style={styles.block}>
-              <Text style={styles.strong}>
+              <Text style={[styles.strong, dir]}>
                 {i + 1}. {a.title}
               </Text>
-              {a.detail ? <Text style={styles.body}>{a.detail}</Text> : null}
+              {a.detail ? <Text style={[styles.body, dir]}>{a.detail}</Text> : null}
               {a.dueDate ? <Muted>By {formatDate(a.dueDate)}</Muted> : null}
             </View>
           ))}
@@ -108,7 +121,7 @@ function Explanation({ state }: { state: Extract<ExplanationState, { status: 'do
       {e.glossary.length > 0 ? (
         <Card title="Words in the letter">
           {e.glossary.map((g, i) => (
-            <Text key={i} style={styles.body}>
+            <Text key={i} style={[styles.body, dir]}>
               <Text style={styles.strong}>{g.term}</Text>: {g.explanation}
             </Text>
           ))}
@@ -118,14 +131,29 @@ function Explanation({ state }: { state: Extract<ExplanationState, { status: 'do
       {e.caveats.length > 0 ? (
         <Card title="Please check">
           {e.caveats.map((c, i) => (
-            <Text key={i} style={styles.body}>
+            <Text key={i} style={[styles.body, dir]}>
               • {c}
             </Text>
           ))}
         </Card>
       ) : null}
 
-      <Muted>General information, not legal advice. Dates marked “check it” were not found in the letter. {state.note}</Muted>
+      {services.length > 0 ? (
+        <Card title="Get free help">
+          {services.map((s) => (
+            <View key={s.id} style={styles.block}>
+              <Text accessibilityRole="link" style={styles.link} onPress={() => void Linking.openURL(s.url)}>
+                {s.name}
+              </Text>
+              <Text style={styles.body}>{s.helpsWith}</Text>
+              <Muted>{s.cost}</Muted>
+            </View>
+          ))}
+          <Muted>Links open the service's own website. Nothing from the letter is sent to them.</Muted>
+        </Card>
+      ) : null}
+
+      <Muted>AI-generated explanation: general information, not legal advice. Dates marked “check it” were not found in the letter. {state.note}</Muted>
     </>
   );
 }
@@ -140,4 +168,6 @@ const styles = StyleSheet.create({
   summary: { fontSize: font.large, color: colors.text, lineHeight: 25 },
   block: { gap: space.xs, paddingVertical: space.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   date: { fontSize: font.large, fontWeight: '700', color: colors.text },
+  link: { fontSize: font.body, color: colors.brand, fontWeight: '700', textDecorationLine: 'underline' },
+  rtl: { writingDirection: 'rtl', textAlign: 'right' },
 });

@@ -18,10 +18,13 @@ BriefSafe explains official German letters (tax office, municipality, insurer, l
 |---|---|
 | **Quick look** before anything is sent | Letter type, urgency and next deadline from rules; a one-line gist from Gemini Nano on the device |
 | **You see vs. the cloud sees** | Side-by-side view of the letter and the exact payload, every item linked to its placeholder |
-| **Explanation in 12 languages** | Summary, steps, amounts, official terms, caveats; read aloud with on-device voices |
+| **Explanation in 35 languages** | Summary, steps, amounts, official terms, caveats, from Dari and Tigrinya to Slovenian; right-to-left scripts laid out correctly; read aloud with on-device voices |
+| **Scam warning signs** | Gift-card or crypto payment, requests for a PIN, foreign bank accounts or messenger contact from an "authority", premium-rate numbers: found on the device before anything is sent |
+| **Free help next to every letter** | Debt counselling, free legal information, migration counselling and fraud advice for Austria or Germany, chosen by letter type; every entry sourced ([docs/HELP_SOURCES.md](docs/HELP_SOURCES.md)) |
 | **Deadlines you can trust** | Every AI date checked against the letter: *Found in letter*, *Calculated from the letter* (periods such as "binnen zwei Wochen") or *Inferred by AI, check it*; calendar export |
 | **Reply drafting** | Formal German reply (extension, instalments, question, documents enclosed), written in the cloud from placeholders, completed on the device |
 | **Privacy receipt** | Every step, where it ran, the exact characters sent and their SHA-256 |
+| **Clearly labelled AI** | Every explanation and reply draft is marked "AI-generated, not legal advice" (EU AI Act Article 50); larger-text switch |
 | **Offline** | Installable app; Gemini Nano explains the letter with no network |
 
 | What you see vs. what the cloud receives | The explanation, with every step in the privacy ledger |
@@ -192,6 +195,8 @@ src/core/        Pure, tested logic (no browser, no network)
   reply.ts         Reply drafting prompts and validation
   ledger.ts        Privacy receipt
   ics.ts           RFC 5545 calendar export
+  scam.ts          Scam warning signs, tested against genuine letters
+  help.ts          Free help services for AT and DE, chosen by letter type
   unicode.ts       Letter classes that also work on React Native (Hermes)
   cloud-contract.ts Placeholder contract around every cloud call (web and mobile)
 src/ai/          Firebase AI Logic (ONLY_ON_DEVICE / ONLY_IN_CLOUD), OCR, pipeline
@@ -214,7 +219,6 @@ public/          Icons, web manifest, service worker
 
 - Counsellor app for Android and iOS: first version in [`mobile/`](mobile/README.md), built and smoke-tested on an Android emulator in CI; store release next
 - PDF and DOCX letters, with hidden content and metadata removed before anything is read
-- Local directory of free counselling services
 
 ## How this was built
 

@@ -13,8 +13,10 @@
 | Read-aloud text | Never: only on-device voices (`localService`) are used | — |
 | Tesseract language data | Downloaded once (no letter data sent) | jsDelivr CDN |
 | App Check token | Yes, standard Firebase traffic | Firebase |
+| Scam warning signs, country guess, help suggestions | Never: computed from the letter on the device | — |
+| A help link you click | Your browser opens that website; nothing from the letter is in the link | The service you chose |
 
-Nothing is written to disk or to a server by BriefSafe. The only stored value is the preferred output language (`localStorage`). The service worker caches the app's own files and the OCR engine for offline use; it never sees or stores letter content.
+Nothing is written to disk or to a server by BriefSafe. The only stored values are the preferred output language and text size (`localStorage`). The service worker caches the app's own files and the OCR engine for offline use; it never sees or stores letter content.
 
 ## Threat model
 
@@ -42,6 +44,8 @@ Nothing is written to disk or to a server by BriefSafe. The only stored value is
 | Model returns malformed JSON | Error shown, nothing retried with more data |
 | Model alters or invents a placeholder | Variants repaired; unknown tokens trigger one retry, then are replaced by `[…]` |
 | No on-device voice for the language | Read-aloud disabled for that language; cloud voices are never used |
+| IBAN from a country outside DACH (e.g. LT, MT, TR) | Detected and redacted like any IBAN: all countries in the SWIFT IBAN registry are known, each checked with mod-97 |
+| Scam rules fire on a genuine letter | Shown as "warning signs, not a verdict" with advice to check through official contact details; the rules are tested against 400 generated genuine letters with zero warnings |
 
 ## Verifying the claims yourself
 

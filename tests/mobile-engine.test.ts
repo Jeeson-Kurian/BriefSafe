@@ -127,7 +127,7 @@ describe('CounsellorSession', () => {
       assert.ok(!payload.includes(secret), `payload leaks ${secret}`);
     }
     assert.match(payload, /\[PERSON_1\]/);
-    assert.match(payload, /Write every human-readable field in العربية/);
+    assert.match(payload, /Write every human-readable field in Arabic\./);
 
     const s = session.getSnapshot();
     const cloud = s.ledger.filter((e) => e.route === 'cloud');
