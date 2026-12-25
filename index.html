@@ -39,6 +39,11 @@
             <span class="dropzone-title">Take a photo or choose an image</span>
             <span class="muted">The image is read in your browser and never uploaded.</span>
           </label>
+          <label class="file-button secondary">
+            <input type="file" id="doc-input" accept="application/pdf,.pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docx" />
+            <span>Open a PDF or Word file</span>
+          </label>
+          <div class="doc-report" id="doc-report" aria-live="polite" hidden></div>
           <div class="row">
             <label for="ocr-engine">Text recognition</label>
             <select id="ocr-engine">

@@ -12,10 +12,11 @@ BriefSafe explains official German letters (tax office, municipality, insurer, l
 [![Live demo](https://img.shields.io/badge/live_demo-briefsafe--45263.web.app-1a73e8)](https://briefsafe-45263.web.app)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
-**Scan → protect → understand → act**
+**Scan or open → protect → understand → act**
 
 | | |
 |---|---|
+| **Photos, PDF and Word files** | Read on the device; scanned PDF pages go through text recognition. Hidden text, white or 1-point text, comments, tracked deletions, attachments and author metadata are listed and left out, so nothing hidden is sent and hidden instructions cannot reach the AI |
 | **Quick look** before anything is sent | Letter type, urgency and next deadline from rules; a one-line gist from Gemini Nano on the device |
 | **You see vs. the cloud sees** | Side-by-side view of the letter and the exact payload, every item linked to its placeholder |
 | **Explanation in 35 languages** | Summary, steps, amounts, official terms, caveats, from Dari and Tigrinya to Slovenian; right-to-left scripts laid out correctly; read aloud with on-device voices |
@@ -50,6 +51,7 @@ Pasting the letter into a chatbot works, but it uploads the most sensitive data 
 | Step | Runs | Firebase AI Logic mode | Sees personal data? |
 |---|---|---|---|
 | Read photo | Tesseract WASM, or Gemini Nano | `ONLY_ON_DEVICE` | Yes, never leaves the tab |
+| Read PDF or Word file | pdf.js / built-in .docx reader; scans via the photo path | — | Yes, never leaves the tab; hidden content is listed and left out |
 | Quick look | Rules + Gemini Nano | `ONLY_ON_DEVICE` | Yes, never leaves the tab |
 | Find personal data | Rules + Gemini Nano | `ONLY_ON_DEVICE` | Yes, never leaves the tab |
 | Redact, send gate | Browser | — | Yes, never leaves the tab |
@@ -195,6 +197,9 @@ src/core/        Pure, tested logic (no browser, no network)
   reply.ts         Reply drafting prompts and validation
   ledger.ts        Privacy receipt
   ics.ts           RFC 5545 calendar export
+  docx.ts          Word reader: visible text, hidden content report
+  zip.ts           Minimal ZIP reader with size limits
+  documents.ts     Shared types for PDF and Word letters
   scam.ts          Scam warning signs, tested against genuine letters
   help.ts          Free help services for AT and DE, chosen by letter type
   unicode.ts       Letter classes that also work on React Native (Hermes)
@@ -218,7 +223,6 @@ public/          Icons, web manifest, service worker
 ## Roadmap
 
 - Counsellor app for Android and iOS: first version in [`mobile/`](mobile/README.md), built and smoke-tested on an Android emulator in CI; store release next
-- PDF and DOCX letters, with hidden content and metadata removed before anything is read
 
 ## How this was built
 
